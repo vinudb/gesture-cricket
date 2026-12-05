@@ -124,3 +124,12 @@ button { font: inherit; color: inherit; cursor: pointer; }
   .setup { grid-template-columns: 1fr; }
   .bug-over { display: none; }
 }
+
+/* keyboard aim dial */
+.aim { position: absolute; left: 3vw; bottom: 3vh; display: flex; align-items: center; gap: 12px; background: rgba(4,10,20,.8); padding: 10px 16px; border-radius: 12px; border-left: 4px solid var(--gold); }
+.aim svg { width: 120px; height: 68px; }
+.aim .needle { transition: transform .15s ease-out; transform-origin: 0 0; }
+.aim div { display: grid; line-height: 1.15; }
+.aim span { font: 500 12px Inter, sans-serif; color: var(--mute); text-transform: uppercase; letter-spacing: .08em; }
+.aim b { font: 600 24px Oswald, sans-serif; color: #fff; }
+.aim em { font: 400 12px Inter, sans-serif; font-style: normal; color: var(--mute); }

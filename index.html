@@ -72,6 +72,7 @@
         <label class="check"><input type="checkbox" id="optMirror" checked> Mirror camera</label>
         <label class="check"><input type="checkbox" id="optTape" checked> Look for bat tape</label>
         <label>Commentator <select id="optVoiceName"><option value="">Best available (auto)</option></select></label>
+        <label>Crowd <select id="optCrowd"><option value="six">Only roar for sixes</option><option value="all">Full crowd</option><option value="off">Off</option></select></label>
         <label class="check"><input type="checkbox" id="optSound" checked> Sound</label>
         <label class="check"><input type="checkbox" id="optVoice" checked> Commentary voice</label>
       </div>
@@ -122,6 +123,10 @@
   <div id="prompt" class="prompt"></div>
   <div id="banner" class="banner"><b id="bannerBig"></b><span id="bannerSub"></span></div>
   <div id="timing" class="timing"></div>
+  <div id="aim" class="aim hidden" aria-label="Shot aim">
+    <svg viewBox="-50 -50 100 56"><path d="M-46 0 A46 46 0 0 1 46 0" fill="rgba(40,140,70,.55)" stroke="rgba(255,255,255,.35)"/><rect x="-3" y="-2" width="6" height="4" fill="#e8d6a8"/><g class="needle"><line x1="0" y1="0" x2="0" y2="-40" stroke="#ffd23f" stroke-width="4" stroke-linecap="round"/><circle cx="0" cy="-40" r="5" fill="#ffd23f"/></g></svg>
+    <div><span>Aim</span><b>Straight</b><em>← → to change</em></div>
+  </div>
   <div class="bug">
     <div class="bug-team" id="bugTeam">RTK</div>
     <div class="bug-main"><span id="bugName">Player</span><b id="bugScore">0/0</b><span id="bugOvers">0.0</span></div>

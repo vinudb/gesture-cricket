@@ -53,9 +53,12 @@ The laptop still has to run `server.py` to serve the page.
 
 ### Keyboard test mode
 
-Try the game without a camera: `Space` drive · `A` lofted shot · `P` pull or cut ·
-`D` defend (hold `Shift` for full power). Hold an arrow key while you hit to aim:
-`→` off side, `←` leg side (screen right and left), add `↓` for square of the wicket, `↑` for straighter.
+Try the game without a camera. Aim first, then hit as the ball reaches you:
+
+- `←` / `→` move the aim around the field (screen left / right): Square leg, Mid-wicket, Straight,
+  Cover, Point. The aim stays where you leave it and is shown bottom left. `↑` goes back to straight.
+- `Space` hits along the ground · `A` hits in the air · `P` pull or cut · `D` defend.
+  Hold `Shift` for full power.
 
 ## Setting up the camera
 
@@ -98,6 +101,7 @@ googlies and flippers for the spinners. The speed gun shows what was bowled.
 
 ## Commentary
 
+The crowd is quiet and only roars for sixes (Settings → Crowd: full crowd or off).
 Settings → Commentator lists the voices your browser has; the game picks the most natural British
 or Australian one by default. Big moments are spoken faster and higher. In Chrome on a Mac the best
 are usually "Google UK English Male" or a Premium/Enhanced voice (add those in macOS System

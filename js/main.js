@@ -23,7 +23,7 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&
 // ---------- settings ----------
 const S = {
   players: store.get('players', [{ name: 'Player 1', team: 'RTK', hand: 'R' }, { name: 'Player 2', team: 'CCY', hand: 'R' }]),
-  overs: store.get('overs', 1), wkts: store.get('wkts', 2), diff: store.get('diff', 'normal'), bowl: store.get('bowl', 'ball'), voiceName: store.get('voiceName', ''),
+  overs: store.get('overs', 1), wkts: store.get('wkts', 2), diff: store.get('diff', 'normal'), bowl: store.get('bowl', 'ball'), crowd: store.get('crowd', 'six'), voiceName: store.get('voiceName', ''),
   camera: store.get('camera', ''), model: store.get('model', 'full'), sens: store.get('sens', 1),
   offset: store.get('offset', -60), mirror: store.get('mirror', true), tape: store.get('tape', true),
   sound: store.get('sound', true), voice: store.get('voice', true), source: store.get('source', location.hostname.endsWith('github.io') ? 'laptop' : 'phone'),
@@ -105,7 +105,7 @@ function buildMenu() {
   };
   bind('optModel', 'model'); bind('optSens', 'sens', Number); bind('optOffset', 'offset', Number);
   bind('optMirror', 'mirror', Boolean, 'checked'); bind('optTape', 'tape', Boolean, 'checked');
-  bind('optSound', 'sound', Boolean, 'checked'); bind('optVoice', 'voice', Boolean, 'checked');
+  bind('optSound', 'sound', Boolean, 'checked'); bind('optCrowd', 'crowd'); bind('optVoice', 'voice', Boolean, 'checked');
   const vs = $('optVoiceName');
   const fillVoices = () => {
     const list = sfx.voices();
@@ -142,7 +142,7 @@ function applySettings(key) {
   swing.sens = S.sens;
   tracker.mirror = S.mirror; phone.mirror = S.mirror;
   bat.enabled = S.tape;
-  sfx.setOn(S.sound); sfx.voice = S.voice; sfx.voiceName = S.voiceName;
+  sfx.setOn(S.sound); sfx.voice = S.voice; sfx.voiceName = S.voiceName; sfx.setCrowd(S.crowd);
   if ((key === 'camera' || key === 'model') && tracker.running && !usingPhone()) startCamera().catch(() => {});
 }
 
@@ -268,7 +268,7 @@ swing.onSwing = (ev) => {
 // ---------- match flow ----------
 function startMatch() {
   calib = null; G0.lastType = null;
-  stadium.keyBat(input === 'keys');
+  stadium.keyBat(input === 'keys'); aimStep = 2;
   match = new Match({
     players: S.players.map((p) => ({ ...p, teamObj: teamOf(p.team) })),
     overs: S.overs, wickets: S.wkts,
@@ -548,7 +548,7 @@ function announce(res) {
   if (res.kind === 'six') {
     const m = Math.round(Math.hypot(G.hit.rope.x, G.hit.rope.z) + (G.hit.carry ? 0 : 6));
     banner('SIX', `${timing} · ${m} m`, 'rgba(160,90,255,.9)');
-    sfx.cheer(1.4); stadium.excite = 2.2;
+    sfx.cheer(1.6, true); stadium.excite = 2.2;
     speak(LINES.six(shot, m), 2);
     stadium.bigScreen('SIX!', P.name, '#b47cff');
   } else if (res.kind === 'four') {
@@ -739,9 +739,10 @@ function updateBug(inn) {
 }
 
 function updateTrackPill() {
+  paintAim();
   const el = $('track');
   if (mode === 'setup') $('setupStatus').textContent = !sensorRunning() ? (usingPhone() ? (phone.phone ? 'Phone connected, starting its camera…' : 'Waiting for the phone… scan the code') : $('setupStatus').textContent) : swing.ready ? 'Ready! Start the match or calibrate.' : swing.visible ? (curBat.reliable ? 'Bat tape found. Now hold your stance.' : 'Tracking you. Hold your stance still.') : 'Step into view: whole body visible';
-  if (input !== 'camera') { el.className = 'track'; $('trackText').textContent = 'Keyboard: Space drive · A lofted · P pull/cut · D defend · hold ← → to aim'; return; }
+  if (input !== 'camera') { el.className = 'track'; $('trackText').textContent = 'Keyboard: ← → aim · Space hit along the ground · A hit in the air · P pull/cut · D defend'; return; }
   el.className = 'track' + (swing.ready ? ' ready' : swing.visible ? ' seen' : '');
   const src = usingPhone() ? `Phone · ${Math.round(phone.fps)} fps · ${Math.round(phone.delay)} ms` : `Tracking · ${Math.round(tracker.fps)} fps`;
   $('trackText').textContent = !sensorRunning() ? (usingPhone() ? 'Phone not connected' : 'No camera') : swing.ready ? (usingPhone() ? `Ready · ${src}` : 'Ready') : swing.visible ? src : 'Looking for you';
@@ -790,7 +791,7 @@ function showResult() {
   stadium.setView('orbit');
   $('hud').classList.add('hidden');
   stadium.bigScreen(r.winner === null ? 'TIED!' : 'WINNER', r.winner === null ? '' : match.players[r.winner].name, '#ffd23f');
-  stadium.excite = 3; sfx.cheer(1.5);
+  stadium.excite = 3; sfx.cheer(1.5, true);
   sfx.say(r.text + '! What a game of cricket!', 2);
   card(r.winner === null ? 'Match tied' : `${match.players[r.winner].name} wins!`, `<p class="big">${esc(r.text)}</p>${scoreCardHTML()}`,
     [['Rematch', () => { startMatch(); }], ['Main menu', toMenu]]);
@@ -803,23 +804,27 @@ const KEYSHOT = {
   KeyP: { upFrac: 0.1, finishHigh: false, crossBat: true, defence: false },
   KeyD: { upFrac: 0, finishHigh: false, crossBat: false, defence: true },
 };
-// Arrow keys aim the shot in keyboard mode: ← / → are the screen's left and right.
-const held = new Set();
-window.addEventListener('keyup', (e) => held.delete(e.code));
-window.addEventListener('blur', () => held.clear());
-function keyAim() {
-  const scr = (held.has('ArrowRight') ? 1 : 0) - (held.has('ArrowLeft') ? 1 : 0);
-  const back = held.has('ArrowDown'), up = held.has('ArrowUp');
-  // In the batting view the off side is on the right for a right-hander, on the left for a left-hander.
-  const off = scr * (G ? G.side : 1);
-  if (!scr) return 0;
-  return off * (back ? 80 : up ? 25 : 38);      // the gaps: mid-off/cover, cover/point (and the same on the leg side)
+// Keyboard aiming: ← and → move the aim one step around the field (screen left / right) and it
+// stays there until you change it. ↑ resets to straight. The aim dial at the bottom shows where.
+const AIMS = [-80, -38, 0, 38, 80];   // the gaps: square, mid-wicket/cover, straight (+ = screen right for a right-hander)
+let aimStep = 2;
+function aimAz() { return AIMS[aimStep] * (G ? G.side : 1); }   // in shot terms: + off side
+function aimName(az) {
+  const a = Math.abs(az), off = az > 0;
+  return a < 12 ? 'Straight' : a < 60 ? (off ? 'Cover' : 'Mid-wicket') : (off ? 'Point' : 'Square leg');
+}
+function paintAim() {
+  const el = $('aim'); if (!el) return;
+  el.classList.toggle('hidden', !(mode === 'play' && input === 'keys' && !calib));
+  const scr = AIMS[aimStep];
+  el.querySelector('.needle').style.transform = `rotate(${scr}deg)`;
+  el.querySelector('b').textContent = aimName(aimAz());
 }
 function keyShot(code, shift, t) {
   if (!G || G.phase !== 'live' || G.decided || input !== 'keys') return false;
   const base = KEYSHOT[code]; if (!base) return false;
-  decide({ ...base, dirAz: keyAim(), power: base.defence ? 0.1 : shift ? 1 : 0.82, foot: 'still', speed: 6, path: 3 }, t, KB_OFFSET, false);
-  stadium.keySwing(keyAim(), base);
+  decide({ ...base, dirAz: aimAz(), power: base.defence ? 0.1 : shift ? 1 : 0.82, foot: 'still', speed: 6, path: 3 }, t, KB_OFFSET, false);
+  stadium.keySwing(aimAz(), base);
   return true;
 }
 
@@ -834,7 +839,11 @@ window.addEventListener('keydown', (e) => {
     else { const r = lab.stopRec(); if (r) { const a = document.createElement('a'); a.href = r.url; a.download = `swings-${Date.now()}.json`; a.click(); banner('SAVED', `${r.n} frames`, 'rgba(61,220,132,.6)'); } }
     return;
   }
-  if (e.code.startsWith('Arrow')) { held.add(e.code); if (mode === 'play') e.preventDefault(); }
+  if (mode === 'play' && input === 'keys' && /^Arrow(Left|Right|Up)$/.test(e.code)) {
+    e.preventDefault();
+    aimStep = e.code === 'ArrowUp' ? 2 : Math.max(0, Math.min(AIMS.length - 1, aimStep + (e.code === 'ArrowRight' ? 1 : -1)));
+    paintAim(); return;
+  }
   if (mode === 'play' && keyShot(e.code, e.shiftKey, e.timeStamp)) { e.preventDefault(); return; }
   if (mode === 'card' && (e.code === 'Space' || e.code === 'Enter') && cardPrimary) { e.preventDefault(); const fn = cardPrimary; cardPrimary = null; fn(); }
 });

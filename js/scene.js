@@ -75,7 +75,8 @@ class Athlete {
   update(dt) {
     if (this.target) {
       const p = this.root.position, dx = this.target.x - p.x, dz = this.target.z - p.z, d = Math.hypot(dx, dz);
-      if (d < 0.15) { this.target = null; this.onArrive?.(); }
+      // Arrived: stop the run cycle (onArrive may choose a different pose).
+      if (d < 0.15) { this.target = null; this.play('idle', 0.2); this.onArrive?.(); }
       else {
         const s = Math.min(d, this.speed * dt);
         p.x += dx / d * s; p.z += dz / d * s;
@@ -431,10 +432,8 @@ export class Stadium {
     grip.position.y = 0.0;
     // tape bands, like the real bat
     const band = (y, c) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.05, 0.046), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.25 })); m.position.y = y; return m; };
-    const glove = () => new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 10), this.gloveMat = this.gloveMat || new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.7 }));
-    const g1 = glove(), g2 = glove(); g1.position.y = 0.06; g2.position.y = -0.07; g1.scale.set(1, 1.2, 0.9); g2.scale.set(1, 1.2, 0.9);
     for (const m of [blade, spine, shoulder, grip]) m.castShadow = true;
-    g.add(blade, spine, shoulder, grip, band(-0.24, 0x39ff6a), band(-0.7, 0xff3fa6), g1, g2);
+    g.add(blade, spine, shoulder, grip, band(-0.24, 0x39ff6a), band(-0.7, 0xff3fa6));
     g.visible = false;
     this.scene.add(g);
     this.liveBat = g;
@@ -670,7 +669,11 @@ export class Stadium {
     this._updateStumps(dt);
     if (this.crowdShader) { this.excite = Math.max(0, this.excite - dt * 0.25); this.crowdShader.uniforms.uTime.value = this.time; this.crowdShader.uniforms.uEx.value = Math.min(1, this.excite); }
     this.boardTex.offset.x = (this.time * 0.01) % 1;
-    if (this.ready) this.striker.root.visible = this.nonStriker.root.visible = this.view !== 'bat';
+    if (this.ready) {
+      this.striker.root.visible = this.nonStriker.root.visible = this.view !== 'bat';
+      // From behind the stumps the keeper (and anyone else standing behind the batter) blocks the ball.
+      for (const f of this.fielders) f.root.visible = this.view !== 'bat' || f.root.position.z < -0.5;
+    }
     if (this.batMeshes) { this.batMeshes[0].visible = this.striker.root.visible; this.batMeshes[1].visible = this.nonStriker.root.visible; }
     this._updateCamera(dt);
     this.renderer.render(this.scene, this.camera);

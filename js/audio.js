@@ -1,6 +1,8 @@
 // Synthesised stadium sound: crowd bed, bat crack, stumps, cheers. No audio files.
 export class Sfx {
-  constructor() { this.ctx = null; this.on = true; this.voice = true; this.voiceName = ''; }
+  constructor() { this.ctx = null; this.on = true; this.voice = true; this.voiceName = ''; this.crowd = 'six'; }
+  // crowd: 'six' = silent except a roar for sixes (and the winning moment), 'all' = full crowd, 'off' = none
+  setCrowd(m) { this.crowd = m; if (this.bed) this.bed.gain.value = m === 'all' ? 0.16 : 0; }
 
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
@@ -16,8 +18,8 @@ export class Sfx {
     // crowd bed: looping pink noise through a voice-band filter, gently swelling
     const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
     const f = c.createBiquadFilter(); f.type = 'bandpass'; f.frequency.value = 700; f.Q.value = 0.6;
-    this.bed = c.createGain(); this.bed.gain.value = 0.16;
-    const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 0.13; lg.gain.value = 0.04; lfo.connect(lg); lg.connect(this.bed.gain); lfo.start();
+    this.bed = c.createGain(); this.bed.gain.value = this.crowd === 'all' ? 0.16 : 0;
+    const lfo = c.createOscillator(), lg = c.createGain(); lfo.frequency.value = 0.13; lg.gain.value = this.crowd === 'all' ? 0.04 : 0; lfo.connect(lg); lg.connect(this.bed.gain); lfo.start();
     src.connect(f); f.connect(this.bed); this.bed.connect(this.master); src.start();
   }
 
@@ -53,8 +55,8 @@ export class Sfx {
     const n = this.ctx?.currentTime || 0;
     [0, 0.03, 0.07].forEach((d, i) => { this._tone(520 - i * 70, 0.18, { type: 'square', to: 300, vol: 0.12, at: n + d }); this._noise(0.12, { f: 1800, type: 'bandpass', vol: 0.4, at: n + d }); });
   }
-  cheer(size = 1) {
-    const c = this.ctx; if (!c) return;
+  cheer(size = 1, big = false) {
+    const c = this.ctx; if (!c || this.crowd === 'off' || (this.crowd === 'six' && !big)) return;
     this._noise(2.4 + size, { f: 900, type: 'bandpass', q: 0.5, vol: 0.35 + 0.3 * size, attack: 0.25 });
     this._noise(1.8 + size, { f: 2600, type: 'bandpass', q: 0.8, vol: 0.12 + 0.12 * size, attack: 0.3 });
     if (size >= 1) {
@@ -64,8 +66,8 @@ export class Sfx {
       [0, 0.12, 0.24, 0.48, 0.6].forEach((d) => this._tone(90, 0.18, { to: 50, vol: 0.4, at: n + 0.15 + d }));
     }
   }
-  groan() { this._noise(1.4, { f: 450, type: 'bandpass', q: 0.6, vol: 0.3, attack: 0.15 }); }
-  ooh() { this._noise(1.0, { f: 650, type: 'bandpass', q: 1.2, vol: 0.32, attack: 0.08 }); }
+  groan() { if (this.crowd !== 'all') return; this._noise(1.4, { f: 450, type: 'bandpass', q: 0.6, vol: 0.3, attack: 0.15 }); }
+  ooh() { if (this.crowd !== 'all') return; this._noise(1.0, { f: 650, type: 'bandpass', q: 1.2, vol: 0.32, attack: 0.08 }); }
   click() { this._tone(900, 0.05, { vol: 0.15 }); }
 
   // English voices this browser offers, best first.
