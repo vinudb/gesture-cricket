@@ -36,16 +36,20 @@ export const VARIATION_LABEL = {
   cutter: 'Off-cutter', armball: 'Arm ball', flighted: 'Flighted', quicker: 'Quicker one', carrom: 'Carrom ball', googly: 'Googly', flipper: 'Flipper',
 };
 
-export function planDelivery(type, difficulty) {
+// opts: { length, line } to force them (nets practice). Kids: slow, straight, nothing short.
+export function planDelivery(type, difficulty, opts = {}) {
   if (type === 'pace') type = 'fast';
   if (type === 'spin') type = 'offspin';
   const B = BOWLERS[type] || BOWLERS.fast;
   const pace = B.kind === 'pace';
-  const easy = difficulty === 'easy';
+  const kids = difficulty === 'kids';
+  const easy = difficulty === 'easy' || kids;
   const vw = { ...VARIATIONS[type] };
   if (easy) { delete vw.bouncer; delete vw.carrom; delete vw.flipper; }
+  if (kids) { delete vw.yorker; delete vw.googly; delete vw.cutter; }
+  if (opts.length) { delete vw.bouncer; delete vw.yorker; }
   const variation = pick(vw);
-  const [lo, hi] = B.speeds[difficulty] || B.speeds.normal;
+  const [lo, hi] = kids ? B.speeds.easy.map((v) => v * 0.72) : B.speeds[difficulty] || B.speeds.normal;
   let kmh = rnd(lo, hi);
   if (variation === 'slower') kmh *= rnd(0.74, 0.82);
   if (variation === 'cutter') kmh *= 0.9;
@@ -56,9 +60,10 @@ export function planDelivery(type, difficulty) {
   if (variation === 'yorker') lw = { yorker: 1 };
   if (variation === 'flighted') lw = { full: 3, good: 2 };
   if (variation === 'flipper') lw = { full: 1, good: 2 };
-  const length = pick(lw);
-  const line = pick(variation === 'yorker' ? { off: 2, middle: 4, leg: 1 } : { wideOff: 0.35, outsideOff: 3, off: 4, middle: 3, leg: 1.5, downLeg: 0.6 });
-  const k = easy ? 0.45 : 1;
+  if (kids) lw = { full: 3, good: 4 };
+  const length = opts.length || pick(lw);
+  const line = opts.line || pick(variation === 'yorker' ? { off: 2, middle: 4, leg: 1 } : { wideOff: 0.35, outsideOff: 3, off: 4, middle: 3, leg: 1.5, downLeg: 0.6 });
+  const k = kids ? 0.2 : easy ? 0.45 : 1;
   // Sideways movement. swing: m/s² in the air (pace). spin: m/s added at the bounce.
   let swing = 0, spin = 0;
   if (pace) {
@@ -80,6 +85,8 @@ export function planDelivery(type, difficulty) {
     swing, spin,
     skid: variation === 'flipper' || variation === 'armball' || variation === 'quicker',
     wide: line === 'wideOff' || line === 'downLeg' && Math.random() < 0.4,
+    // overstepping: a free hit follows
+    noBall: !opts.length && Math.random() < (kids ? 0 : easy ? 0.025 : 0.035),
   };
 }
 

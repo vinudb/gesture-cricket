@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import * as SkeletonUtils from 'three/addons/utils/SkeletonUtils.js';
 import { R, ROPE, FIELD_CENTRE } from './ball.js';
+import { aimBone, sampleAction, poseFromJoints, actionSpan, bowlingArm } from './action.js';
 
 const PITCH_MID = FIELD_CENTRE.z;
 const rnd = (a, b) => a + Math.random() * (b - a);
@@ -23,20 +24,184 @@ function speckle(ctx, w, h, n, colors, size = 2) {
   for (let i = 0; i < n; i++) { ctx.fillStyle = colors[(Math.random() * colors.length) | 0]; ctx.fillRect(Math.random() * w, Math.random() * h, size, size); }
 }
 
+// ---------- a willow cricket bat ----------
+// Origin at the middle of the grip, blade hanging down local −y, face towards +z.
+let batTex = null;
+function batTextures() {
+  if (batTex) return batTex;
+  const wood = canvasTex(256, 1024, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, w, 0);
+    g.addColorStop(0, '#9c6a33'); g.addColorStop(0.1, '#cf9b5c'); g.addColorStop(0.5, '#e6bb7c'); g.addColorStop(0.9, '#cf9b5c'); g.addColorStop(1, '#9c6a33');
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+    // straight willow grain running the length of the blade
+    for (let i = 0; i < 46; i++) {
+      const x = 6 + Math.random() * (w - 12), a = 0.06 + Math.random() * 0.2, ph = Math.random() * 9;
+      c.strokeStyle = `rgba(118,70,26,${a})`; c.lineWidth = 0.6 + Math.random() * 1.8;
+      c.beginPath(); c.moveTo(x, 0); for (let y = 0; y <= h; y += 24) c.lineTo(x + Math.sin(y * 0.006 + ph) * 2.2, y); c.stroke();
+    }
+    speckle(c, w, h, 1800, ['rgba(110,60,20,0.18)', 'rgba(255,235,200,0.12)'], 2);
+    // our own maker's label, near the shoulder and on the back
+    c.fillStyle = '#0e1d40'; c.fillRect(26, 70, w - 52, 150);
+    c.fillStyle = '#e8343b'; c.fillRect(26, 70, w - 52, 26); c.fillRect(26, 194, w - 52, 26);
+    c.fillStyle = '#ffd23f'; c.font = 'bold 60px Oswald, Impact, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillText('GC', w / 2, 146);
+    c.fillStyle = '#0e1d40'; c.fillRect(70, h - 230, w - 140, 54); c.fillStyle = '#ffffff'; c.font = 'bold 30px Oswald, sans-serif'; c.fillText('NIGHT', w / 2, h - 203);
+  });
+  const grip = canvasTex(64, 256, (c, w, h) => {
+    c.fillStyle = '#151515'; c.fillRect(0, 0, w, h);
+    c.strokeStyle = '#3a3a3a'; c.lineWidth = 3;
+    for (let y = -w; y < h + w; y += 9) { c.beginPath(); c.moveTo(0, y); c.lineTo(w, y + w * 0.6); c.stroke(); }
+    c.fillStyle = '#b8262c'; c.fillRect(0, 0, w, 10);
+  }, { repeat: [1, 1] });
+  batTex = { wood, grip };
+  return batTex;
+}
+
+export function makeBat({ outline = false } = {}) {
+  const { wood, grip } = batTextures();
+  const W = 0.108, L = 0.56, E = 0.018;
+  const g = new THREE.Group();
+  const willow = new THREE.MeshStandardMaterial({ map: wood, roughness: 0.55, emissive: 0xffffff, emissiveMap: wood, emissiveIntensity: 0.16 });
+  // blade outline: square shoulders curving into the handle, rounded toe
+  const sh = new THREE.Shape();
+  const hw = W / 2, r = 0.016;
+  sh.moveTo(-hw, -L / 2 + r);
+  sh.quadraticCurveTo(-hw, -L / 2, -hw + r, -L / 2);
+  sh.lineTo(hw - r, -L / 2); sh.quadraticCurveTo(hw, -L / 2, hw, -L / 2 + r);
+  sh.lineTo(hw, L / 2 - 0.03);
+  sh.quadraticCurveTo(hw, L / 2 + 0.01, 0.02, L / 2 + 0.035);
+  sh.lineTo(-0.02, L / 2 + 0.035);
+  sh.quadraticCurveTo(-hw, L / 2 + 0.01, -hw, L / 2 - 0.03);
+  sh.closePath();
+  const geo = new THREE.ExtrudeGeometry(sh, { depth: E, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.005, bevelSegments: 3, curveSegments: 10 });
+  geo.translate(0, 0, -E / 2);
+  const pos = geo.attributes.position, uv = geo.attributes.uv;
+  for (let i = 0; i < pos.count; i++) uv.setXY(i, (pos.getX(i) + hw) / W, (pos.getY(i) + L / 2) / (L + 0.04));
+  geo.computeVertexNormals();
+  const blade = new THREE.Mesh(geo, willow);
+  blade.position.y = -0.47;
+  // the spine: thick in the middle of the back, tapering to the shoulder and the toe
+  const spineGeo = new THREE.SphereGeometry(1, 24, 16, Math.PI, Math.PI);
+  const spine = new THREE.Mesh(spineGeo, willow);
+  spine.scale.set(0.034, 0.25, 0.03); spine.position.set(0, -0.52, -E / 2);
+  const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.0165, 0.018, 0.3, 16), new THREE.MeshStandardMaterial({ map: grip, roughness: 0.9 }));
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.019, 12, 8), handle.material);
+  knob.position.y = 0.15;
+  const parts = [blade, spine, handle, knob];
+  for (const m of parts) { m.castShadow = true; g.add(m); }
+  if (outline) {
+    // a thin dark rim so the pale willow stands out against the grass
+    const rim = new THREE.MeshBasicMaterial({ color: 0x2a1607, side: THREE.BackSide });
+    const b2 = new THREE.Mesh(geo, rim); b2.position.copy(blade.position); b2.scale.set(1.06, 1.015, 1.5);
+    const s2 = new THREE.Mesh(spineGeo, rim); s2.position.copy(spine.position); s2.scale.copy(spine.scale).multiply(new THREE.Vector3(1.1, 1.03, 1.15));
+    g.add(b2, s2);
+  }
+  return g;
+}
+
 // ---------- athletes ----------
-class Athlete {
+// ---------- cricket gear, in metres in the bone's own frame (y along the bone, z forward) ----------
+const gearMat = (c, rough = 0.5) => new THREE.MeshStandardMaterial({ color: c, roughness: rough });
+function gearHelmet() {
+  const g = new THREE.Group();
+  const shell = gearMat('#14204a', 0.35);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(0.125, 20, 14, 0, Math.PI * 2, 0, Math.PI * 0.58), shell);
+  dome.scale.set(0.95, 1.05, 1.08); dome.position.set(0, 0.095, 0.0);
+  const peak = new THREE.Mesh(new THREE.CylinderGeometry(0.13, 0.13, 0.008, 20, 1, false, -Math.PI * 0.32, Math.PI * 0.64), shell);
+  peak.position.set(0, 0.075, 0.03); peak.rotation.x = 0.12;
+  const steel = new THREE.MeshStandardMaterial({ color: 0xc8ccd2, metalness: 0.8, roughness: 0.3 });
+  const grille = new THREE.Group();
+  for (const y of [0.035, -0.005, -0.045]) {
+    const bar = new THREE.Mesh(new THREE.TorusGeometry(0.112, 0.0045, 6, 24, Math.PI * 0.75), steel);
+    bar.rotation.x = Math.PI / 2; bar.rotation.z = Math.PI * 0.125; bar.position.set(0, y + 0.01, 0.01);
+    grille.add(bar);
+  }
+  const ear = new THREE.Mesh(new THREE.BoxGeometry(0.235, 0.07, 0.08), shell); ear.position.set(0, 0.035, -0.025);
+  g.add(dome, peak, grille, ear);
+  for (const m of [dome, peak, ear]) m.castShadow = true;
+  g.userData.tint = (c1, c2) => { shell.color.set(c2).lerp(new THREE.Color('#0b1020'), 0.35); };
+  return g;
+}
+function gearCap() {
+  const g = new THREE.Group();
+  const cloth = gearMat('#f2b705', 0.8);
+  const crown = new THREE.Mesh(new THREE.SphereGeometry(0.112, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), cloth);
+  crown.scale.set(1, 0.85, 1.08); crown.position.set(0, 0.1, -0.005);
+  const brim = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.11, 0.006, 18, 1, false, -Math.PI * 0.3, Math.PI * 0.6), cloth);
+  brim.position.set(0, 0.1, 0.045); brim.rotation.x = 0.08;
+  g.add(crown, brim); crown.castShadow = true;
+  g.userData.tint = (c1) => cloth.color.set(c1);
+  return g;
+}
+function gearPad() {
+  const g = new THREE.Group();
+  const white = gearMat('#f4f2ec', 0.7);
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.56, 0.06), white);
+  pad.position.set(0, -0.24, 0.075);
+  const knee = new THREE.Mesh(new THREE.SphereGeometry(0.075, 12, 8), white);
+  knee.scale.set(1, 0.8, 0.6); knee.position.set(0, 0.04, 0.085);
+  g.add(pad, knee);
+  for (let i = -1; i <= 1; i++) { const rib = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.5, 0.02), white); rib.position.set(i * 0.045, -0.25, 0.108); g.add(rib); }
+  const strap = gearMat('#14204a');
+  for (const y of [-0.08, -0.3]) { const st = new THREE.Mesh(new THREE.BoxGeometry(0.165, 0.025, 0.075), strap); st.position.set(0, y, 0.06); g.add(st); }
+  g.traverse((o) => { if (o.isMesh) o.castShadow = true; });
+  g.userData.tint = (c1, c2) => strap.color.set(c2);
+  return g;
+}
+function gearGlove(s, keeper) {
+  const g = new THREE.Group();
+  const k = keeper ? 1.35 : 1;
+  const white = gearMat('#f4f2ec', 0.7), trim = gearMat('#f2b705');
+  const palm = new THREE.Mesh(new THREE.BoxGeometry(0.12 * k, 0.1 * k, 0.06 * k), white);
+  palm.position.set(0.06 * s, 0, 0);
+  const cuff = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.05, 0.07, 12), trim);
+  cuff.rotation.z = Math.PI / 2; cuff.position.set(-0.01 * s, 0, 0);
+  g.add(palm, cuff);
+  g.userData.tint = (c1) => trim.color.set(c1);
+  return g;
+}
+
+const SKINS = ['#8d5a3b', '#a8714a', '#c68e64', '#6e4429', '#d8a77f', '#9a6342'];
+// Kit zones, worked out on the model's rest pose (metres, T-pose): trousers below the waist,
+// shoes at the floor, skin on the head, neck and forearms, collar and cuff trim, shirt elsewhere.
+const KIT_VERT = `#include <begin_vertex>
+  vKit = position;`;
+const KIT_FRAG = `#include <color_fragment>
+  {
+    vec3 k = uShirt;
+    float ax = abs(vKit.x);
+    if (ax > 0.2 && vKit.y > 1.3) {            // arms, held out flat in the rest pose
+      if (ax > 0.47) k = uSkin; else if (ax > 0.43) k = uTrim;
+    }
+    else if (vKit.y < 0.085) k = uShoe;
+    else if (vKit.y < 1.0) k = uTrouser;
+    else if (vKit.y > 1.53) k = uSkin;
+    else if (vKit.y > 1.47) k = uTrim;
+    diffuseColor.rgb = k * uShade;
+  }`;
+
+export class Athlete {
   constructor(proto, clips, scale) {
     this.root = SkeletonUtils.clone(proto);
     this.root.scale.setScalar(scale);
     this.root.rotation.order = 'YXZ';      // lean (x) and roll (z) happen after turning to face (y)
     this.dive = null;
     this.mats = [];
+    const skin = new THREE.Color(SKINS[(Math.random() * SKINS.length) | 0]);
+    this.kit = { uShirt: { value: new THREE.Color('#dddddd') }, uTrouser: { value: new THREE.Color('#eeeeee') }, uTrim: { value: new THREE.Color('#333333') }, uSkin: { value: skin }, uShoe: { value: new THREE.Color('#f2f2f2') } };
     this.root.traverse((o) => {
       if (o.isMesh) {
         o.castShadow = true; o.frustumCulled = false;
-        o.material = o.material.clone();
-        o.material.roughness = 0.55; o.material.metalness = 0.05;
-        this.mats.push(o.material);
+        const joints = /Joint/i.test(o.material.name);
+        const m = o.material = o.material.clone();
+        m.roughness = 0.62; m.metalness = 0.0;
+        m.onBeforeCompile = (sh) => {
+          Object.assign(sh.uniforms, this.kit, { uShade: { value: joints ? 0.86 : 1 } });
+          sh.vertexShader = 'varying vec3 vKit;\n' + sh.vertexShader.replace('#include <begin_vertex>', KIT_VERT);
+          sh.fragmentShader = 'varying vec3 vKit; uniform vec3 uShirt, uTrouser, uTrim, uSkin, uShoe; uniform float uShade;\n' + sh.fragmentShader.replace('#include <color_fragment>', KIT_FRAG);
+        };
+        m.customProgramCacheKey = () => 'kit' + (joints ? 'j' : 's');
+        this.mats.push(m);
       }
     });
     this.bones = {};
@@ -48,11 +213,33 @@ class Athlete {
     this.target = null;
     this.speed = 0;
     this.override = null;
+    this.gear = [];
   }
+  // c1 shirt, c2 trousers and trim.
   tint(c1, c2) {
-    for (const m of this.mats) {
-      const joints = /Joint/i.test(m.name);
-      m.color.set(joints ? c2 : c1);
+    this.kit.uShirt.value.set(c1);
+    this.kit.uTrouser.value.set(c2).lerp(new THREE.Color('#ffffff'), 0.15);
+    this.kit.uTrim.value.set(c2);
+    for (const g of this.gear) g.userData.tint?.(c1, c2);
+  }
+  // Helmet, pads and gloves for batters, pads and big gloves for the keeper, a cap for everyone else.
+  dress(role) {
+    if (this.role === role) return;
+    this.role = role;
+    for (const g of this.gear) g.parent?.remove(g);
+    this.gear = [];
+    const put = (boneName, obj) => {
+      const b = this.bones[boneName]; if (!b) return;
+      this.root.updateMatrixWorld(true);
+      const ws = new THREE.Vector3(); b.getWorldScale(ws);
+      obj.scale.multiplyScalar(this.root.scale.x / ws.x);
+      b.add(obj); this.gear.push(obj);
+    };
+    if (role === 'bat') put('Head', gearHelmet());
+    else put('Head', gearCap());
+    if (role === 'bat' || role === 'keeper') {
+      put('LeftLeg', gearPad(1)); put('RightLeg', gearPad(-1));
+      put('LeftHand', gearGlove(1, role === 'keeper')); put('RightHand', gearGlove(-1, role === 'keeper'));
     }
   }
   play(name, fade = 0.25, timeScale = 1) {
@@ -395,6 +582,9 @@ export class Stadium {
     this.batMeshes = [this._bat(), this._bat()];
     this._makeLiveBat();
     this.athletes = [this.bowler, ...this.fielders, this.striker, this.nonStriker];
+    this.striker.dress('bat'); this.nonStriker.dress('bat'); this.bowler.dress('field');
+    this.fielders.forEach((f, i) => f.dress(i === 0 ? 'keeper' : 'field'));
+    this._initTape(); this._initFireworks();
     this.striker.play('sneak_pose'); this.nonStriker.play('idle');
     this.fielders.forEach((f) => f.play('idle'));
     this.bowler.play('idle');
@@ -407,33 +597,11 @@ export class Stadium {
     m.rotation.x = -Math.PI / 2; m.position.y = 0.012; this.scene.add(m); a.blob = m;
   }
 
-  _bat() {
-    const g = new THREE.Group();
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.108, 0.56, 0.045), new THREE.MeshStandardMaterial({ color: 0xd9b779, roughness: 0.6 }));
-    blade.position.y = -0.42; blade.castShadow = true;
-    const handle = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 0.3, 8), new THREE.MeshStandardMaterial({ color: 0x222222 }));
-    handle.position.y = -0.0;
-    g.add(blade, handle); this.scene.add(g);
-    return g;
-  }
+  _bat() { const g = makeBat(); this.scene.add(g); return g; }
 
   // ---------- the player's own bat, seen from behind in the batting view ----------
   _makeLiveBat() {
-    const g = new THREE.Group();
-    const willow = new THREE.MeshStandardMaterial({ color: 0xe2c68c, roughness: 0.5 });
-    // blade: a slightly tapered box with a raised spine on the back
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.108, 0.56, 0.04), willow);
-    blade.position.y = -0.47;
-    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.42, 0.03), willow);
-    spine.position.set(0, -0.5, -0.03);
-    const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.03, 0.06, 12, 1, false), willow);
-    shoulder.scale.z = 0.4; shoulder.position.y = -0.17;
-    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.3, 12), new THREE.MeshStandardMaterial({ color: 0x1b1b1b, roughness: 0.9 }));
-    grip.position.y = 0.0;
-    // tape bands, like the real bat
-    const band = (y, c) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.05, 0.046), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.25 })); m.position.y = y; return m; };
-    for (const m of [blade, spine, shoulder, grip]) m.castShadow = true;
-    g.add(blade, spine, shoulder, grip, band(-0.24, 0x39ff6a), band(-0.7, 0xff3fa6));
+    const g = makeBat({ outline: true });
     g.visible = false;
     this.scene.add(g);
     this.liveBat = g;
@@ -457,11 +625,11 @@ export class Stadium {
   }
   keyBat(on) { this.liveBatState.mode = on ? 'keys' : 'off'; this.liveBatState.anim = null; }
 
-  _updateLiveBat(dt) {
-    const g = this.liveBat, st = this.liveBatState;
-    if (!g) return;
-    g.visible = this.view === 'bat' && st.mode !== 'off';
-    if (!g.visible) return;
+  // Works out where the bat is (camera or canned keyboard swing) as this.batPose: grip position and
+  // the direction down the blade, in the scene. The on-screen bat and the batter's arms both use it.
+  _stepBat(dt) {
+    const st = this.liveBatState;
+    if (!st || st.mode === 'off') return false;
     const hip = this._hipV || (this._hipV = new THREE.Vector3());
     hip.set(-0.42 * this.side, 0.98, -0.95);
     let h = st.h, d = st.d;
@@ -474,7 +642,7 @@ export class Stadium {
       if (A) {
         A.t += dt;
         const k = A.t;
-        const contact = A.cross ? { h: P(0.05, 0.3, 0.3), d: rot(P(0.15, 0.95, -0.1), A.az - Math.PI / 2 * 0) } : { h: P(0.15, 0.3, -0.12), d: P(0.25, 0.25, -0.93) };
+        const contact = A.cross ? { h: P(0.05, 0.3, 0.3), d: rot(P(0.15, 0.95, -0.1), A.az) } : { h: P(0.15, 0.3, -0.12), d: P(0.25, 0.25, -0.93) };
         const finish = A.def ? { h: P(0.18, 0.28, -0.05), d: P(0.15, 0.15, -0.98) }
           : A.loft ? { h: rot(P(0.3, 0.1, 0.75), A.az * 0.6), d: rot(P(-0.5, -0.2, 0.8), A.az * 0.6) }
           : { h: rot(P(0.35, 0.15, 0.35), A.az * 0.6), d: rot(P(0.2, -0.3, 0.9), A.az * 0.6) };
@@ -483,8 +651,8 @@ export class Stadium {
         let cur;
         if (k < 0.06) cur = { h: mix(back.h, contact.h, k / 0.06), d: mix(back.d, contact.d, k / 0.06) };
         else if (k < 0.36) { const u = (k - 0.06) / 0.3; cur = { h: mix(contact.h, finish.h, u), d: mix(contact.d, finish.d, u) }; }
-        else if (k < 0.9) cur = finish;
-        else if (k < 1.5) { const u = (k - 0.9) / 0.6; cur = { h: mix(finish.h, hh, u), d: mix(finish.d, dd, u) }; }
+        else if (k < 1.6) cur = finish;
+        else if (k < 2.2) { const u = (k - 1.6) / 0.6; cur = { h: mix(finish.h, hh, u), d: mix(finish.d, dd, u) }; }
         else { st.anim = null; cur = { h: hh, d: dd }; }
         hh = cur.h; dd = cur.d;
       }
@@ -492,13 +660,62 @@ export class Stadium {
       h = st.h; d = st.d;
     }
     // smooth on screen without adding much delay
+    const bp = this.batPose || (this.batPose = { p: new THREE.Vector3(), q: new THREE.Quaternion(), d: new THREE.Vector3(0, -1, 0), init: false });
     const want = this._lbP || (this._lbP = new THREE.Vector3());
     want.copy(hip).add(h);
-    if (!this._lbInit) { g.position.copy(want); this._lbInit = true; } else g.position.lerp(want, 1 - Math.exp(-30 * dt));
-    const down = this._lbDown || (this._lbDown = new THREE.Vector3(0, -1, 0));
+    const k = 1 - Math.exp(-30 * dt);
     const q = this._lbQ || (this._lbQ = new THREE.Quaternion());
-    q.setFromUnitVectors(down, d.clone().normalize());
-    g.quaternion.slerp(q, 1 - Math.exp(-30 * dt));
+    q.setFromUnitVectors(this._down || (this._down = new THREE.Vector3(0, -1, 0)), d.clone().normalize());
+    if (!bp.init) { bp.p.copy(want); bp.q.copy(q); bp.init = true; } else { bp.p.lerp(want, k); bp.q.slerp(q, k); }
+    bp.d.set(0, -1, 0).applyQuaternion(bp.q);
+    return true;
+  }
+
+  _updateLiveBat(dt) {
+    const g = this.liveBat;
+    if (!g) return;
+    this.batOn = this._stepBat(dt);
+    g.visible = this.batOn && this.view === 'bat';
+    if (this.batOn) { g.position.copy(this.batPose.p); g.quaternion.copy(this.batPose.q); }
+  }
+
+  // Puts the 3D batter's hands on the handle, wherever the bat is (two-bone reach for each arm),
+  // so the TV angles and replays show the swing that was played.
+  _strikerIK() {
+    const a = this.striker, B = a.bones, bp = this.batPose;
+    if (!B.LeftArm || !bp) return false;
+    const home = this._stance || (this._stance = new THREE.Vector3());
+    home.set(-0.42 * this.side, 0, -0.95);
+    if (a.root.position.distanceTo(home) > 0.3 || a.target) return false;
+    a.root.updateMatrixWorld(true);
+    const top = this._ikT || (this._ikT = new THREE.Vector3()), bot = this._ikB || (this._ikB = new THREE.Vector3());
+    top.copy(bp.p).addScaledVector(bp.d, -0.07); bot.copy(bp.p).addScaledVector(bp.d, 0.05);
+    const lead = this.side > 0 ? 'Left' : 'Right', back = this.side > 0 ? 'Right' : 'Left';
+    this._reach(a, lead, top, new THREE.Vector3(0.4 * this.side, -0.3, -1));
+    this._reach(a, back, bot, new THREE.Vector3(-0.3 * this.side, -1, 0.3));
+    const h1 = new THREE.Vector3(), h2 = new THREE.Vector3();
+    B[lead + 'Hand'].getWorldPosition(h1); B[back + 'Hand'].getWorldPosition(h2);
+    const bat = this.batMeshes[0];
+    bat.position.addVectors(h1, h2).multiplyScalar(0.5).addScaledVector(bp.d, 0.02);
+    bat.quaternion.copy(bp.q);
+    return true;
+  }
+
+  _reach(a, side, target, pole) {
+    const B = a.bones, arm = B[side + 'Arm'], fore = B[side + 'ForeArm'], hand = B[side + 'Hand'];
+    if (!arm || !fore || !hand) return;
+    const ws = new THREE.Vector3(); arm.getWorldScale(ws);
+    const l1 = fore.position.length() * ws.x, l2 = hand.position.length() * ws.x;
+    const S = new THREE.Vector3(); arm.getWorldPosition(S);
+    const to = target.clone().sub(S);
+    const d = Math.min(Math.max(to.length(), 0.05), (l1 + l2) * 0.999);
+    to.normalize();
+    const along = (l1 * l1 - l2 * l2 + d * d) / (2 * d), h = Math.sqrt(Math.max(0, l1 * l1 - along * along));
+    const p = pole.clone().addScaledVector(to, -pole.dot(to)).normalize();
+    const E = S.clone().addScaledVector(to, along).addScaledVector(p, h);
+    aimBone(arm, fore, E.clone().sub(S));
+    const W = S.clone().addScaledVector(to, d);
+    aimBone(fore, hand, W.sub(E));
   }
 
   // Lays out the field and batters for this ball. fielders: [{x,z,keeper}]
@@ -509,6 +726,7 @@ export class Stadium {
       const p = field[i]; f.target = null; f.onArrive = null;
       f.stand(); f.override = null;
       f.root.position.set(p.x, 0, p.z); f.face(0, -6); f.play(p.keeper ? 'sneak_pose' : 'idle');
+      f.dress(p.keeper ? 'keeper' : 'field');
       f.root.visible = true;
       f.tint(bowlTeam.c1, bowlTeam.c2);
     });
@@ -517,7 +735,7 @@ export class Stadium {
     this.striker.target = null; this.nonStriker.target = null; this.striker.onArrive = this.nonStriker.onArrive = null;
     this.striker.root.position.set(-0.42 * side, 0, -0.95); this.striker.root.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2; this.striker.play('sneak_pose');
     this.nonStriker.root.position.set(0.9 * side, 0, -21.4); this.nonStriker.face(0.9 * side, -10); this.nonStriker.play('idle');
-    this.bowler.target = null; this.bowler.override = null; this.bowler.onArrive = null;
+    this.bowler.target = null; this.bowler.override = null; this.bowler.onArrive = null; this.bowler.actionOn = false; this.bowler.actionArm = null;
     this.bowler.root.position.set(-0.55, 0, -34); this.bowler.face(-0.4, 0); this.bowler.play('idle');
     this.resetStumps();
     this.setBall({ x: 0, y: 0, z: 0 }, false);
@@ -525,8 +743,9 @@ export class Stadium {
 
   // ---------- bowler ----------
   // Runs in for `runup` seconds, delivers with a full over-arm action, release at `releaseAt` (scene time).
-  startRunup(kind, releaseAt) {
+  startRunup(kind, releaseAt, action) {
     const b = this.bowler, start = this.time;
+    if (action) return this._runupAction(kind, releaseAt, action);
     const dur = releaseAt - start;
     const fromZ = kind === 'spin' ? -26 : -34;
     b.root.position.set(-0.55, 0, fromZ);
@@ -574,14 +793,40 @@ export class Stadium {
     };
   }
 
+  // Run-up with our own recorded bowling action: the run cycle carries the bowler in, then the
+  // recorded joints take over the body for the last strides, the release and the follow-through.
+  _runupAction(kind, releaseAt, clip) {
+    const b = this.bowler, start = this.time;
+    const span = actionSpan(clip);
+    const pre = Math.min(span.pre, 1.1), post = Math.min(span.post, 1.0);
+    const dur = releaseAt - start;
+    const fromZ = kind === 'spin' ? -26 : -34, toZ = -20.1;
+    b.root.position.set(-0.55, 0, fromZ); b.face(-0.45, 0);
+    b.runTo(-0.45, toZ, (toZ - fromZ) / Math.max(0.5, dur - 0.05));
+    b.play('run', 0.2, kind === 'spin' ? 0.8 : 1.15);
+    b.actionOn = true;
+    const J = Array.from({ length: 33 }, () => new THREE.Vector3());
+    const arm = bowlingArm(clip);
+    b.actionArm = arm;
+    b.override = (a) => {
+      const t = this.time - releaseAt;
+      if (t < -pre) return;
+      if (t > post) { a.override = null; a.actionOn = false; this.followThrough(); return; }
+      if (!sampleAction(clip, t, J)) return;
+      const w = Math.min(1, (t + pre) / 0.18);       // blend in from the run cycle
+      poseFromJoints(a, J, w);
+    };
+  }
+
   followThrough() {
+    if (this.bowler.actionOn) return;
     const b = this.bowler;
     b.runTo(-1.4, -16.8, 3.2);
     b.onArrive = () => { b.play('idle'); b.face(0, 0); };
   }
 
   handPos() {
-    const h = this.bowler.bones.RightHand, v = new THREE.Vector3();
+    const h = this.bowler.bones[(this.bowler.actionArm || 'Right') + 'Hand'], v = new THREE.Vector3();
     if (h) h.getWorldPosition(v); else v.set(-0.45, 2.2, -19);
     return v;
   }
@@ -629,6 +874,10 @@ export class Stadium {
     if (v === 'tv') { c.position.set(-6 * this.side, 21, 40); this.fov = 30; }
     if (v === 'stumps') { c.position.set(2.3 * this.side, 0.55, -2.4); this.lookTarget.set(0, 0.45, -0.2); this.fov = 34; }
     if (v === 'end') { c.position.set(0, 14, -86); this.lookTarget.set(0, 0, -4); this.fov = 26; }
+    // replay angles: front-on to the batter from the off side, and the long lens from behind the bowler
+    if (v === 'front') { c.position.set(4.6 * this.side, 1.45, -2.2); this.lookTarget.set(-0.3 * this.side, 0.95, -0.9); this.fov = 30; }
+    if (v === 'tele') { c.position.set(0.6, 3.2, -27); this.lookTarget.set(-0.2 * this.side, 0.9, -0.6); this.fov = 11; }
+    if (v === 'wide') { c.position.set(-34 * this.side, 9, -6); this.lookTarget.set(0, 1, -10); this.fov = 32; }
     this.look.copy(this.lookTarget);
     c.fov = this.fov; c.updateProjectionMatrix();
   }
@@ -656,6 +905,7 @@ export class Stadium {
 
   // ---------- frame ----------
   render(dt) {
+    if (this.replay) { this._stepReplay(dt); return this._draw(dt); }
     this.time += dt;
     if (this.ready) {
       for (const a of this.athletes) {
@@ -663,11 +913,10 @@ export class Stadium {
         a.blob.position.set(a.root.position.x, 0.012, a.root.position.z);
         a.blob.visible = a.root.visible;
       }
-      this._updateBats();
       this._updateLiveBat(dt);
+      this._updateBats();
     }
     this._updateStumps(dt);
-    if (this.crowdShader) { this.excite = Math.max(0, this.excite - dt * 0.25); this.crowdShader.uniforms.uTime.value = this.time; this.crowdShader.uniforms.uEx.value = Math.min(1, this.excite); }
     this.boardTex.offset.x = (this.time * 0.01) % 1;
     if (this.ready) {
       this.striker.root.visible = this.nonStriker.root.visible = this.view !== 'bat';
@@ -675,6 +924,13 @@ export class Stadium {
       for (const f of this.fielders) f.root.visible = this.view !== 'bat' || f.root.position.z < -0.5;
     }
     if (this.batMeshes) { this.batMeshes[0].visible = this.striker.root.visible; this.batMeshes[1].visible = this.nonStriker.root.visible; }
+    if (this.ready && this.taping) this._recTape();
+    this._draw(dt);
+  }
+
+  _draw(dt) {
+    this._updateFireworks(dt);
+    if (this.crowdShader) { this.excite = Math.max(0, this.excite - dt * 0.25); this.crowdShader.uniforms.uTime.value += dt; this.crowdShader.uniforms.uEx.value = Math.min(1, this.excite); }
     this._updateCamera(dt);
     this.renderer.render(this.scene, this.camera);
     this._adapt(dt);
@@ -682,7 +938,9 @@ export class Stadium {
 
   _updateBats() {
     const v = new THREE.Vector3(), e = new THREE.Vector3(), q = new THREE.Quaternion();
-    [[this.striker, this.batMeshes[0]], [this.nonStriker, this.batMeshes[1]]].forEach(([a, bat]) => {
+    const ik = this.batOn && this._strikerIK();
+    [[this.striker, this.batMeshes[0]], [this.nonStriker, this.batMeshes[1]]].forEach(([a, bat], i) => {
+      if (i === 0 && ik) return;
       const h = a.bones.RightHand, f = a.bones.RightForeArm;
       if (!h || !f) return;
       h.getWorldPosition(v); f.getWorldPosition(e);
@@ -691,6 +949,145 @@ export class Stadium {
       q.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.lerp(new THREE.Vector3(0, -1, 0), 0.35).normalize());
       bat.quaternion.copy(q);
     });
+  }
+
+  // ---------- broadcast replays: a rolling recording of the last few seconds ----------
+  // Every frame stores where everyone is (body and limbs, not fingers), the ball, the stumps and the
+  // bats. A replay plays a stretch of it back slowly from another camera.
+  _initTape() {
+    const objs = [], rots = [];
+    for (const a of this.athletes) {
+      objs.push(a.root);
+      for (const [n, b] of Object.entries(a.bones)) {
+        if (/Hand(Thumb|Index|Middle|Ring|Pinky)|_End|Eye/.test(n)) continue;
+        if (n === 'Hips') objs.push(b); else rots.push(b);
+      }
+    }
+    objs.push(...this.stumpsBat, ...this.batMeshes);
+    this.tape = { objs, rots, size: objs.length * 8 + rots.length * 4 + 5, n: 0, head: 0, N: 900, frames: [], times: new Float64Array(900) };
+    for (let i = 0; i < this.tape.N; i++) this.tape.frames.push(new Float32Array(this.tape.size));
+    this.taping = false;
+  }
+
+  tapeStart() { if (this.tape) { this.tape.n = 0; this.tape.head = 0; this.taping = true; } }
+  tapeStop() { this.taping = false; }
+
+  _recTape() {
+    const T = this.tape, f = T.frames[T.head];
+    let k = 0;
+    for (const o of T.objs) { f[k++] = o.position.x; f[k++] = o.position.y; f[k++] = o.position.z; f[k++] = o.quaternion.x; f[k++] = o.quaternion.y; f[k++] = o.quaternion.z; f[k++] = o.quaternion.w; f[k++] = o.visible ? 1 : 0; }
+    for (const o of T.rots) { f[k++] = o.quaternion.x; f[k++] = o.quaternion.y; f[k++] = o.quaternion.z; f[k++] = o.quaternion.w; }
+    const b = this.ball.position; f[k++] = b.x; f[k++] = b.y; f[k++] = b.z; f[k++] = this.ball.visible ? 1 : 0; f[k++] = this.bailMat.emissive.r;
+    T.times[T.head] = this.time;
+    T.head = (T.head + 1) % T.N; T.n = Math.min(T.N, T.n + 1);
+  }
+
+  get tapeSpan() { const T = this.tape; if (!T || !T.n) return null; return { from: T.times[(T.head - T.n + T.N) % T.N], to: T.times[(T.head - 1 + T.N) % T.N] }; }
+
+  _applyTape(t) {
+    const T = this.tape; if (!T.n) return;
+    // newest frame at or before t
+    let lo = 0, hi = T.n - 1;
+    const at = (i) => (T.head - T.n + i + T.N) % T.N;
+    if (t <= T.times[at(0)]) hi = 0;
+    while (lo < hi) { const m = (lo + hi + 1) >> 1; if (T.times[at(m)] <= t) lo = m; else hi = m - 1; }
+    const i0 = at(lo), i1 = at(Math.min(T.n - 1, lo + 1));
+    const t0 = T.times[i0], t1 = T.times[i1], u = t1 > t0 ? Math.min(1, Math.max(0, (t - t0) / (t1 - t0))) : 0;
+    const A = T.frames[i0], Bf = T.frames[i1];
+    const qa = this._qa || (this._qa = new THREE.Quaternion()), qb = this._qb || (this._qb = new THREE.Quaternion());
+    let k = 0;
+    for (const o of T.objs) {
+      o.position.set(A[k] + (Bf[k] - A[k]) * u, A[k + 1] + (Bf[k + 1] - A[k + 1]) * u, A[k + 2] + (Bf[k + 2] - A[k + 2]) * u);
+      qa.set(A[k + 3], A[k + 4], A[k + 5], A[k + 6]); qb.set(Bf[k + 3], Bf[k + 4], Bf[k + 5], Bf[k + 6]);
+      o.quaternion.slerpQuaternions(qa, qb, u);
+      o.visible = true;          // replays show everyone, even those hidden in the batting view
+      k += 8;
+    }
+    for (const o of T.rots) { qa.set(A[k], A[k + 1], A[k + 2], A[k + 3]); qb.set(Bf[k], Bf[k + 1], Bf[k + 2], Bf[k + 3]); o.quaternion.slerpQuaternions(qa, qb, u); k += 4; }
+    this.setBall({ x: A[k] + (Bf[k] - A[k]) * u, y: A[k + 1] + (Bf[k + 1] - A[k + 1]) * u, z: A[k + 2] + (Bf[k + 2] - A[k + 2]) * u }, A[k + 3] > 0.5);
+    this.bailMat.emissive.setRGB(A[k + 4], 0, 0);
+    for (const a of this.athletes) { a.blob.position.set(a.root.position.x, 0.012, a.root.position.z); a.blob.visible = a.root.visible; }
+    this.liveBat.visible = false;
+  }
+
+  // segs: [{ from, to, speed, view }] in scene time. onDone runs when the last one ends.
+  startReplay(segs, onDone) {
+    const span = this.tapeSpan; if (!span) { onDone?.(); return; }
+    this.taping = false;
+    const list = segs.map((s) => ({ ...s, from: Math.max(span.from, s.from), to: Math.min(span.to, s.to) })).filter((s) => s.to > s.from + 0.05);
+    if (!list.length) { onDone?.(); return; }
+    this.replay = { segs: list, i: -1, t: 0, onDone, prevView: this.view };
+    this._nextSeg();
+  }
+  _nextSeg() {
+    const R = this.replay; R.i++;
+    if (R.i >= R.segs.length) return this.stopReplay(true);
+    const s = R.segs[R.i]; R.t = s.from;
+    this._applyTape(R.t);
+    this.setView(s.view, s.view === 'tv' ? this.ball : null);
+    if (s.view === 'tv') { this.camera.position.set(-10 * this.side, 14, 22); }
+  }
+  _stepReplay(dt) {
+    const R = this.replay, s = R.segs[R.i];
+    R.t += dt * s.speed;
+    if (R.t >= s.to) { this._nextSeg(); return; }
+    this._applyTape(R.t);
+  }
+  stopReplay(finished) {
+    const R = this.replay; if (!R) return;
+    this.replay = null;
+    R.onDone?.(finished);
+  }
+
+  // ---------- fireworks over the stands for a six ----------
+  _initFireworks() {
+    const N = 1500;
+    const g = new THREE.BufferGeometry();
+    this.fw = { N, pos: new Float32Array(N * 3), vel: new Float32Array(N * 3), col: new Float32Array(N * 3), life: new Float32Array(N), next: 0 };
+    g.setAttribute('position', new THREE.BufferAttribute(this.fw.pos, 3));
+    g.setAttribute('color', new THREE.BufferAttribute(this.fw.col, 3));
+    const dot = canvasTex(32, 32, (c) => { const gr = c.createRadialGradient(16, 16, 0, 16, 16, 16); gr.addColorStop(0, 'rgba(255,255,255,1)'); gr.addColorStop(0.4, 'rgba(255,255,255,0.6)'); gr.addColorStop(1, 'rgba(255,255,255,0)'); c.fillStyle = gr; c.fillRect(0, 0, 32, 32); });
+    const m = new THREE.PointsMaterial({ size: 1.6, map: dot, vertexColors: true, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
+    this.fwPoints = new THREE.Points(g, m); this.fwPoints.frustumCulled = false;
+    this.scene.add(this.fwPoints);
+    this.fwQueue = [];
+  }
+
+  // Bursts of fireworks above the stands, around azimuth `az` (radians, scene), over a couple of seconds.
+  fireworks(az = 0, bursts = 7) {
+    for (let i = 0; i < bursts; i++) this.fwQueue.push({ at: this.time + i * 0.28 + Math.random() * 0.15, az: az + (Math.random() - 0.5) * 1.4 });
+  }
+
+  _updateFireworks(dt) {
+    const F = this.fw; if (!F) return;
+    const cols = [[1, 0.82, 0.25], [1, 0.25, 0.45], [0.3, 0.9, 1], [0.6, 1, 0.4], [0.8, 0.5, 1], [1, 1, 1]];
+    for (let q = this.fwQueue.length - 1; q >= 0; q--) {
+      const b = this.fwQueue[q]; if (this.time < b.at) continue;
+      this.fwQueue.splice(q, 1);
+      const r = 92 + Math.random() * 14, cx = Math.sin(b.az) * r, cz = PITCH_MID - Math.cos(b.az) * r, cy = 42 + Math.random() * 16;
+      const c = cols[(Math.random() * cols.length) | 0];
+      for (let n = 0; n < 160; n++) {
+        const i = F.next; F.next = (F.next + 1) % F.N;
+        const u = Math.random() * 2 - 1, th = Math.random() * Math.PI * 2, s = 9 + Math.random() * 5, rr = Math.sqrt(1 - u * u);
+        F.pos.set([cx, cy, cz], i * 3); F.vel.set([rr * Math.cos(th) * s, u * s + 2, rr * Math.sin(th) * s], i * 3);
+        F.col.set(c, i * 3); F.life[i] = 1.6 + Math.random() * 0.6;
+      }
+    }
+    let any = false;
+    for (let i = 0; i < F.N; i++) {
+      if (F.life[i] <= 0) continue;
+      any = true;
+      F.life[i] -= dt;
+      const j = i * 3;
+      F.vel[j + 1] -= 6 * dt; F.vel[j] *= 1 - 1.2 * dt; F.vel[j + 1] *= 1 - 1.2 * dt; F.vel[j + 2] *= 1 - 1.2 * dt;
+      F.pos[j] += F.vel[j] * dt; F.pos[j + 1] += F.vel[j + 1] * dt; F.pos[j + 2] += F.vel[j + 2] * dt;
+      if (F.life[i] <= 0) { F.pos[j + 1] = -50; continue; }
+      const fade = Math.min(1, F.life[i] / 0.8);
+      F.col[j] *= 0.995 + 0.005 * fade; F.col[j + 1] *= 0.99 + 0.01 * fade; F.col[j + 2] *= 0.99 + 0.01 * fade;
+      if (F.life[i] < 0.5) { F.col[j] *= 0.92; F.col[j + 1] *= 0.92; F.col[j + 2] *= 0.92; }
+    }
+    if (any || this._fwAny) { this.fwPoints.geometry.attributes.position.needsUpdate = true; this.fwPoints.geometry.attributes.color.needsUpdate = true; }
+    this._fwAny = any;
   }
 
   // Keeps 60 fps: lowers resolution a little if frames get slow, raises it back when there's room.

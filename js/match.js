@@ -9,7 +9,9 @@ export const TEAMS = [
 ];
 
 export class Match {
-  constructor({ players, overs, wickets }) {
+  // goal (challenges, one innings): { type: 'runs'|'sixes'|'boundaries'|'survive', n }
+  constructor({ players, overs, wickets, goal = null }) {
+    this.goal = goal;
     this.players = players;           // [{ name, team, hand: 'R'|'L' }, ...]
     this.overs = overs;
     this.wickets = wickets;
@@ -21,13 +23,14 @@ export class Match {
   }
 
   _newInnings(bat, overs, wickets) {
-    this.cur = { bat, overs, wickets, runs: 0, wkts: 0, balls: 0, fours: 0, sixes: 0, dots: 0, extras: 0, over: [], log: [], shots: [], best: 0 };
+    this.cur = { bat, overs, wickets, runs: 0, wkts: 0, balls: 0, fours: 0, sixes: 0, dots: 0, extras: 0, nb: 0, batRuns: 0, faced: 0, longest: 0, perfect: 0, over: [], overs_: [], log: [], shots: [], best: 0 };
     this.innings.push(this.cur);
   }
 
   get batter() { return this.players[this.cur.bat]; }
   get bowlerSide() { return this.players[1 - this.cur.bat]; }
   get target() {
+    if (this.goal) return this.goal.type === 'runs' ? this.goal.n : null;
     const n = this.innings.length;
     if (n % 2 === 0) return this.innings[n - 2].runs + 1;
     return null;
@@ -39,26 +42,53 @@ export class Match {
   get runRate() { return this.cur.balls ? (this.cur.runs * 6 / this.cur.balls) : 0; }
   get reqRate() { const n = this.need; return n === null || !this.ballsLeft ? null : n * 6 / this.ballsLeft; }
 
-  // r: { runs, out: string|null, wide: bool, shot?: {az, runs} }. Returns events for the HUD.
+  // r: { runs, out: string|null, wide: bool, noBall: bool, shot?: {az, runs}, six?: metres, perfect? }. Returns events for the HUD.
   record(r) {
     const c = this.cur, ev = { overDone: false, inningsDone: false, matchDone: false };
+    const tally = () => {
+      c.batRuns += r.runs; c.faced++;
+      if (r.runs === 4) c.fours++; if (r.runs === 6) c.sixes++;
+      if (r.six) c.longest = Math.max(c.longest, r.six);
+      if (r.perfect) c.perfect++;
+      if (r.shot) c.shots.push({ az: r.shot.az, dist: r.shot.dist, runs: r.runs, out: !!r.out });
+    };
     if (r.wide) {
       c.runs += 1; c.extras += 1; c.over.push('wd');
       c.log.push({ wide: true });
+    } else if (r.noBall) {
+      // one extra, the ball doesn't count, runs off the bat still count, and nobody is out
+      c.runs += 1 + r.runs; c.extras += 1; c.nb++; c.over.push(r.runs ? `nb${r.runs}` : 'nb');
+      tally(); c.log.push({ ...r, out: null });
     } else {
       c.balls++;
       c.runs += r.runs;
+      tally();
       if (r.out) { c.wkts++; c.over.push('W'); }
-      else { c.over.push(String(r.runs)); if (r.runs === 0) c.dots++; if (r.runs === 4) c.fours++; if (r.runs === 6) c.sixes++; }
-      if (r.shot) c.shots.push({ az: r.shot.az, dist: r.shot.dist, runs: r.runs, out: !!r.out });
+      else { c.over.push(String(r.runs)); if (r.runs === 0) c.dots++; }
       c.log.push(r);
-      if (c.balls % 6 === 0) ev.overDone = true;
+      if (c.balls % 6 === 0) { ev.overDone = true; c.overs_.push(c.runs - c.overs_.reduce((a, b) => a + b, 0)); }
     }
+    if (this.goal) return this._checkGoal(ev);
     const chaseWon = this.target !== null && c.runs >= this.target;
     if (c.wkts >= c.wickets || c.balls >= c.overs * 6 || chaseWon) {
       ev.inningsDone = true;
       this._endInnings(ev);
     } else if (ev.overDone) c.over = [];
+    return ev;
+  }
+
+  // Challenges: one innings with a goal. Won as soon as it's reached, lost when the balls or wickets run out.
+  get goalLeft() {
+    const g = this.goal, c = this.cur; if (!g) return null;
+    return g.type === 'runs' ? g.n - c.runs : g.type === 'sixes' ? g.n - c.sixes : g.type === 'boundaries' ? g.n - c.fours - c.sixes : c.overs * 6 - c.balls;
+  }
+  _checkGoal(ev) {
+    const g = this.goal, c = this.cur;
+    const over = c.wkts >= c.wickets || c.balls >= c.overs * 6;
+    const won = g.type === 'survive' ? c.balls >= c.overs * 6 && c.wkts < c.wickets : this.goalLeft <= 0;
+    if (won) { ev.inningsDone = true; this._finish(ev, c.bat, 'Challenge complete!'); }
+    else if (over || (g.type === 'survive' && c.wkts >= c.wickets)) { ev.inningsDone = true; this._finish(ev, null, 'Challenge failed'); this.result.lost = true; }
+    else if (ev.overDone) c.over = [];
     return ev;
   }
 
@@ -90,9 +120,16 @@ export class Match {
     ev.matchDone = true; this.done = true; this.result = { winner, text };
   }
 
-  // Highest-impact innings for "player of the match"
+  // Player of the match: the bigger impact (runs, quick scoring, sixes), the winner on a tie.
   potm() {
-    if (!this.result || this.result.winner === null) return null;
-    return this.players[this.result.winner];
+    if (!this.result || this.players.length < 2) return null;
+    const impact = [0, 0];
+    for (const inn of this.innings) {
+      const sr = inn.faced ? inn.batRuns * 100 / inn.faced : 0;
+      impact[inn.bat] += inn.batRuns + inn.sixes * 2 + inn.fours + Math.max(0, sr - 100) * 0.08;
+    }
+    let i = impact[0] === impact[1] ? this.result.winner ?? 0 : impact[0] > impact[1] ? 0 : 1;
+    if (this.result.winner !== null && impact[this.result.winner] >= impact[i] * 0.8) i = this.result.winner;
+    return { player: this.players[i], index: i, impact: impact[i] };
   }
 }

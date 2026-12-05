@@ -133,3 +133,29 @@ button { font: inherit; color: inherit; cursor: pointer; }
 .aim span { font: 500 12px Inter, sans-serif; color: var(--mute); text-transform: uppercase; letter-spacing: .08em; }
 .aim b { font: 600 24px Oswald, sans-serif; color: #fff; }
 .aim em { font: 400 12px Inter, sans-serif; font-style: normal; color: var(--mute); }
+
+/* Phases 3–5 */
+.go.more { margin-top: 12px; }
+.go.more .btn { font-size: 16px; padding: 10px 18px; min-height: 44px; text-decoration: none; display: inline-flex; align-items: center; }
+.replay { position: absolute; left: 3vw; top: 3vh; display: flex; align-items: center; gap: 10px; font: 700 clamp(20px, 2.2vw, 32px) Oswald, sans-serif; letter-spacing: .12em; background: rgba(4,10,20,.8); padding: 6px 16px; border-radius: 8px; border-left: 4px solid var(--red); }
+.replay i { width: 12px; height: 12px; border-radius: 50%; background: var(--red); animation: blink 1s infinite; }
+@keyframes blink { 50% { opacity: .2; } }
+.bug-over i[class^="bnb"] { background: #b36b00; font-size: 10px; }
+.tut { display: grid; gap: 4px; background: rgba(255,210,63,.1); border: 1px solid rgba(255,210,63,.4); border-radius: 12px; padding: 12px 14px; margin: 8px 0; }
+.tut span { font: 500 12px Inter, sans-serif; color: var(--mute); text-transform: uppercase; letter-spacing: .08em; }
+.tut b { font: 500 22px Oswald, sans-serif; color: #fff; }
+.tut em { font-style: normal; color: var(--gold); }
+.chal { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; margin: 10px 0; }
+.ch { display: grid; gap: 4px; text-align: left; background: rgba(255,255,255,.06); border: 1px solid var(--line); border-radius: 14px; padding: 14px; }
+.ch:hover, .ch:focus-visible { background: rgba(255,255,255,.12); border-color: var(--gold); }
+.ch b { font: 600 22px Oswald, sans-serif; } .ch span { color: var(--mute); font-size: 14px; } .ch em { font-style: normal; color: var(--gold); letter-spacing: .1em; }
+.opts.nets { margin: 14px 0; }
+.rec-t { width: 100%; border-collapse: collapse; margin: 8px 0; }
+.rec-t td { padding: 9px 6px; border-bottom: 1px solid var(--line); }
+.rec-t td:first-child { color: var(--mute); }
+.how { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 18px; }
+.how ol { padding-left: 1.2em; margin: 0 0 12px; } .how li { margin: .3em 0; }
+.potm { font: 500 20px Oswald, sans-serif; margin: 0 0 8px; } .potm b { color: var(--gold); }
+.sc .viz { display: flex; gap: 8px; align-items: end; }
+.sc .viz svg { flex: 1; min-width: 0; margin: 8px 0 0; }
+.sc .mh text { font: 6px Inter, sans-serif; fill: var(--mute); }

@@ -11,8 +11,11 @@ const SPIN_FIELD = [
   ['Long-on', -14, 64], ['Mid-wicket', -60, 27], ['Square leg', -100, 24], ['Fine leg', -150, 56], ['Deep mid-wicket', -48, 64],
 ];
 
-export function fieldFor(kind, side) {
+// Powerplay: only two fielders allowed outside the 30-yard circle, so the deep ones come up.
+export function fieldFor(kind, side, powerplay = false) {
+  let deep = 0;
   return (kind === 'spin' ? SPIN_FIELD : PACE_FIELD).map(([name, az, r]) => {
+    if (powerplay && r > 40 && ++deep > 2) { r = 26; name = name.replace(/^(Deep|Long)[- ]/, '').replace(/^on$/, 'Mid-on').replace(/^off$/, 'Mid-off'); name = name[0].toUpperCase() + name.slice(1); }
     const a = az * Math.PI / 180;
     return { name, x: Math.sin(a) * r * side, z: -Math.cos(a) * r, keeper: name === 'Keeper' };
   });
@@ -24,7 +27,7 @@ const RUN_FIRST = 2.7, RUN_NEXT = 2.8, THROW = 27;
 export function playOut(hit, fielders, bowler, difficulty) {
   const all = [...fielders, { name: 'Bowler', x: bowler.x, z: bowler.z }];
   const p = hit.pts, n = p.length / 4;
-  const catchSkill = { easy: 0.75, normal: 0.88, hard: 0.95 }[difficulty] || 0.88;
+  const catchSkill = { kids: 0.55, easy: 0.75, normal: 0.88, hard: 0.95 }[difficulty] || 0.88;
   let best = null;
   const end = hit.rope ? hit.rope.t : hit.duration;
   for (let fi = 0; fi < all.length; fi++) {

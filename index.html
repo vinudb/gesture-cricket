@@ -55,11 +55,18 @@
       <div class="opt"><span>Overs</span><div class="seg" id="optOvers"><button data-v="1" class="on">1</button><button data-v="2">2</button><button data-v="5">5</button><button data-v="10">10</button></div></div>
       <div class="opt"><span>Wickets</span><div class="seg" id="optWkts"><button data-v="2" class="on">2</button><button data-v="3">3</button><button data-v="5">5</button><button data-v="10">10</button></div></div>
       <div class="opt"><span>Bowlers</span><div class="seg" id="optBowl"><button data-v="ball" class="on">Mix every ball</button><button data-v="over">Change each over</button><button data-v="pace">Pace</button><button data-v="spin">Spin</button></div></div>
-      <div class="opt"><span>Bowling</span><div class="seg" id="optDiff"><button data-v="easy">Easy</button><button data-v="normal" class="on">Normal</button><button data-v="hard">Hard</button></div></div>
+      <div class="opt"><span>Bowling</span><div class="seg" id="optDiff"><button data-v="kids">Kids</button><button data-v="easy">Easy</button><button data-v="normal" class="on">Normal</button><button data-v="hard">Hard</button></div></div>
     </div>
     <div class="go">
       <button id="btnCam" class="btn big">Play with camera</button>
       <button id="btnKeys" class="btn ghost">Keyboard test mode</button>
+    </div>
+    <div class="go more">
+      <button id="btnNets" class="btn ghost">Nets practice</button>
+      <button id="btnChal" class="btn ghost">Challenges</button>
+      <button id="btnRecords" class="btn ghost">Records</button>
+      <button id="btnHow" class="btn ghost">How to play</button>
+      <a class="btn ghost" href="recorder.html">Bowler recorder</a>
     </div>
     <p id="menuError" class="error"></p>
     <details class="settings">
@@ -73,6 +80,7 @@
         <label class="check"><input type="checkbox" id="optTape" checked> Look for bat tape</label>
         <label>Commentator <select id="optVoiceName"><option value="">Best available (auto)</option></select></label>
         <label>Crowd <select id="optCrowd"><option value="six">Only roar for sixes</option><option value="all">Full crowd</option><option value="off">Off</option></select></label>
+        <label class="check"><input type="checkbox" id="optReplays" checked> Slow-motion replays</label>
         <label class="check"><input type="checkbox" id="optSound" checked> Sound</label>
         <label class="check"><input type="checkbox" id="optVoice" checked> Commentary voice</label>
       </div>
@@ -105,7 +113,9 @@
         <li>Stand still in your stance until the skeleton turns <b class="g">green</b>: that's "ready".</li>
       </ol>
       <p id="setupStatus" class="status">Starting camera…</p>
+      <div id="tut" class="tut hidden"></div>
       <div class="row">
+        <button id="btnTut" class="btn ghost">Tutorial</button>
         <button id="btnCalib" class="btn ghost">Calibrate timing</button>
         <button id="btnStart" class="btn big">Start match</button>
       </div>
@@ -123,6 +133,7 @@
   <div id="prompt" class="prompt"></div>
   <div id="banner" class="banner"><b id="bannerBig"></b><span id="bannerSub"></span></div>
   <div id="timing" class="timing"></div>
+  <div id="replayTag" class="replay hidden"><i></i>REPLAY</div>
   <div id="aim" class="aim hidden" aria-label="Shot aim">
     <svg viewBox="-50 -50 100 56"><path d="M-46 0 A46 46 0 0 1 46 0" fill="rgba(40,140,70,.55)" stroke="rgba(255,255,255,.35)"/><rect x="-3" y="-2" width="6" height="4" fill="#e8d6a8"/><g class="needle"><line x1="0" y1="0" x2="0" y2="-40" stroke="#ffd23f" stroke-width="4" stroke-linecap="round"/><circle cx="0" cy="-40" r="5" fill="#ffd23f"/></g></svg>
     <div><span>Aim</span><b>Straight</b><em>← → to change</em></div>

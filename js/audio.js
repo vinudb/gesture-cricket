@@ -23,6 +23,9 @@ export class Sfx {
     src.connect(f); f.connect(this.bed); this.bed.connect(this.master); src.start();
   }
 
+  // Full-crowd mode only: the murmur builds as a chase gets tight (0 calm … 1 nail-biter).
+  setTension(x) { if (this.bed && this.crowd === 'all') this.bed.gain.value = 0.16 + 0.2 * Math.max(0, Math.min(1, x)); }
+
   setOn(v) { this.on = v; if (this.master) this.master.gain.value = v ? 0.9 : 0; }
 
   _noise(dur, { f = 2000, type = 'lowpass', q = 0.7, vol = 0.4, at, attack = 0.004 } = {}) {

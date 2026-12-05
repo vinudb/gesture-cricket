@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bowler recorder · Gesture Cricket</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Oswald:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<style>
+  html, body { overflow: auto; user-select: auto; -webkit-user-select: auto; }
+  body { background: radial-gradient(1200px 700px at 30% 0%, #10264a, #02060c); }
+  .rec { width: min(1280px, 96vw); margin: 3vh auto; display: grid; gap: 16px; }
+  .panel { background: var(--glass); border: 1px solid var(--line); border-radius: 18px; padding: 18px; }
+  .views { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 16px; }
+  .vbox { position: relative; background: #000; border-radius: 12px; overflow: hidden; aspect-ratio: 16 / 9; }
+  .vbox video, .vbox canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
+  #view3d { border-radius: 12px; width: 100%; aspect-ratio: 16 / 9; display: block; background: #0b1424; }
+  .tl { display: grid; grid-template-columns: auto 1fr auto; gap: 12px; align-items: center; margin-top: 12px; }
+  .tl input[type=range] { width: 100%; accent-color: var(--gold); }
+  .marks { position: relative; height: 10px; margin: 4px 0 0; }
+  .marks i { position: absolute; top: 0; width: 3px; height: 10px; border-radius: 2px; transform: translateX(-50%); }
+  label.f { display: grid; gap: 4px; font-size: 14px; color: var(--mute); }
+  label.f select, label.f input[type=file] { font: 15px Inter, sans-serif; color: var(--ink); background: rgba(0,0,0,.35); border: 1px solid var(--line); border-radius: 8px; padding: 8px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px 18px; }
+  .saved { display: flex; gap: 10px; flex-wrap: wrap; }
+  .saved span { background: rgba(255,255,255,.07); border-radius: 999px; padding: 6px 12px; font-size: 14px; }
+  .prog { height: 8px; border-radius: 6px; background: rgba(255,255,255,.1); overflow: hidden; }
+  .prog i { display: block; height: 100%; width: 0; background: var(--gold); }
+  @media (max-width: 900px) { .views { grid-template-columns: 1fr; } }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<main class="rec">
+  <header class="row" style="justify-content: space-between">
+    <div>
+      <h1 class="logo" style="font-size: 44px">Bowler <span>recorder</span></h1>
+      <p class="tag">Turn a phone video of a real bowling action into the 3D bowler's action. The video stays on this computer.</p>
+    </div>
+    <a class="btn ghost" href="./">Back to the game</a>
+  </header>
+
+  <section class="panel">
+    <h2>1 · Your video</h2>
+    <div class="grid">
+      <label class="f">Video file <input type="file" id="file" accept="video/*"></label>
+      <label class="f">Where the phone was
+        <select id="view"><option value="front">Front-on, behind the batter's stumps</option><option value="right">Side-on, bowler runs to the right</option><option value="left">Side-on, bowler runs to the left</option></select></label>
+      <label class="f">Bowler type <select id="kind"><option value="pace">Pace bowler</option><option value="spin">Spinner</option></select></label>
+      <label class="f">Video speed <select id="slow"><option value="1">Normal speed</option><option value="2">Slow motion ×2</option><option value="4">Slow motion ×4 (120 fps)</option><option value="8">Slow motion ×8 (240 fps)</option></select></label>
+    </div>
+    <div class="row" style="margin-top: 14px">
+      <button class="btn" id="analyse" disabled>Find the bowler's joints</button>
+      <span id="status" class="hint">Choose a video: the last 5 or 6 strides, the delivery and the follow-through.</span>
+    </div>
+    <div class="prog" style="margin-top: 10px"><i id="prog"></i></div>
+  </section>
+
+  <section class="panel">
+    <h2>2 · Clean it up</h2>
+    <div class="views">
+      <div class="vbox"><video id="video" muted playsinline></video><canvas id="overlay"></canvas></div>
+      <canvas id="view3d"></canvas>
+    </div>
+    <div class="tl">
+      <button class="btn tiny" id="play">Play</button>
+      <div><input type="range" id="scrub" min="0" max="0" value="0" step="1" disabled><div class="marks" id="marks"></div></div>
+      <span id="fr" class="hint">frame –</span>
+    </div>
+    <div class="row" style="margin-top: 12px">
+      <button class="btn tiny" id="setStart" disabled>Start here</button>
+      <button class="btn tiny" id="setRelease" disabled>Ball leaves the hand here</button>
+      <button class="btn tiny" id="setEnd" disabled>End here</button>
+      <label class="f" style="display:flex;align-items:center;gap:8px">Smoothing <select id="smooth"><option value="0">Off</option><option value="1">Light</option><option value="2" selected>Medium</option><option value="4">Strong</option></select></label>
+      <label style="display:flex;align-items:center;gap:8px"><input type="checkbox" id="mirror"> Swap left and right arm</label>
+    </div>
+    <p class="hint">Green marks: start and end. Gold mark: the release frame (the game times the ball from here, so put it on the frame where the ball leaves the hand). The right side shows the 3D bowler doing your action.</p>
+  </section>
+
+  <section class="panel">
+    <h2>3 · Use it in the game</h2>
+    <div class="row">
+      <button class="btn" id="save" disabled>Save as the game's bowler</button>
+      <button class="btn ghost" id="download" disabled>Download the action file</button>
+      <label class="btn ghost" style="display:inline-flex;align-items:center">Load an action file <input type="file" id="load" accept=".json,application/json" hidden></label>
+    </div>
+    <h3 style="margin-top: 18px">Saved in this browser</h3>
+    <div class="saved" id="saved"></div>
+    <p class="hint">The game uses a saved pace action for fast and medium bowlers and a saved spin action for spinners. Without one, it uses the built-in action.</p>
+  </section>
+</main>
+<script type="module" src="js/recorder.js"></script>
+</body>
+</html>

@@ -5,9 +5,9 @@ times your swing against the delivery and turns it into a dot ball, runs, a four
 a catch, or your stumps flying. Two players, one side each: player 1 sets a target,
 player 2 chases it, and a tie goes to a Super Over.
 
-This covers **Phases 0, 1 and 2** of the plan (`PLAN.html`): the motion lab, the core
-batting game and the phone-camera link. The players are sleek stand-in figures; the realistic stadium players,
-your own recorded bowling action and broadcast replays come in Phase 3.
+All five phases of the plan (`PLAN.html`) are in: the motion lab, the core batting game, the
+phone-camera link, the stadium with kitted-out players, slow-motion replays and your own recorded
+bowling action, the full match engine, and nets, challenges, records, Kids mode and a tutorial.
 
 ## Run it
 
@@ -60,6 +60,36 @@ Try the game without a camera. Aim first, then hit as the ball reaches you:
 - `Space` hits along the ground · `A` hits in the air · `P` pull or cut · `D` defend.
   Hold `Shift` for full power.
 
+## Modes
+
+- **Match**: two players, one innings each, chase, Super Over on a tie. 5- and 10-over games
+  start with a **powerplay** (only two fielders in the deep). A **no-ball** gives a run and a
+  **free hit**: you can't be bowled or caught off the next ball. The final card shows each innings
+  (runs, balls, strike rate, wagon wheel, runs per over) and the player of the match.
+- **Nets practice**: endless balls, no wickets. Pick the bowler, length and line.
+- **Challenges**: six one-innings goals (12 off the last over, two sixes in an over, survive the
+  yorkers…), with up to three stars each.
+- **Records**: highest innings, biggest six, most sixes, best strike rate, wins and challenge
+  stars, kept in this browser.
+- **Kids** bowling: slow, straight, nothing short, and much bigger timing windows.
+
+Fours, sixes, catches and wickets get a **slow-motion replay** from another camera (the batter
+front-on, the long lens from behind the bowler, then the ball's flight). Press `Space`, click, or
+raise both hands to skip it; Settings → Slow-motion replays turns them off. Sixes set off fireworks.
+
+## Your own bowler
+
+Open **Bowler recorder** from the menu (`recorder.html`):
+
+1. Film a real bowling action on a phone: tripod, landscape, good light, the last 5 or 6 strides,
+   the delivery and the follow-through. Front-on from behind the batter's stumps is best.
+2. Pick the video, say where the phone was and whether it's pace or spin, then **Find the bowler's
+   joints**. The video is read on this computer and never uploaded.
+3. Scrub to the frame where the ball leaves the hand and press **Ball leaves the hand here**.
+   Trim the start and end, choose the smoothing, and watch the 3D bowler on the right.
+4. **Save as the game's bowler**. Pace actions are used by the fast and medium bowlers, spin
+   actions by the spinners. **Download** keeps a copy to load on another computer.
+
 ## Setting up the camera
 
 1. Camera at **waist height**, **2.5 to 3 m** away, a little to the side you face when batting.
@@ -68,7 +98,9 @@ Try the game without a camera. Aim first, then hit as the ball reaches you:
 3. Bat tape (optional but better): neon **green** band just below the shoulder of the bat,
    neon **pink** band 2 cm up from the toe, wrapped all the way round (see the tape guide in `PLAN.html`).
 4. Hold your stance still until the skeleton turns green: the bowler then runs in.
-5. Run **Calibrate timing** once: 6 easy balls, swing as each reaches you. The game learns
+5. Run the **Tutorial** once ("show me your stance"): stance, drive, loft, pull, defence and the
+   hands-up button, with feedback on each swing.
+6. Run **Calibrate timing** once: 6 easy balls, swing as each reaches you. The game learns
    your delay (camera + TV) and remembers it.
 
 ## How shots are read
@@ -116,7 +148,7 @@ Settings → Accessibility → Spoken Content → System voice → Manage voices
 ## Files
 
 - `js/main.js`: game flow, menus, HUD, keyboard and camera input
-- `js/scene.js`: floodlit stadium, crowd, players, ball, cameras (Three.js)
+- `js/scene.js`: floodlit stadium, crowd, players in kit with helmets, pads and gloves, the willow bat, replays, fireworks, cameras (Three.js)
 - `js/ball.js`: delivery and hit physics
 - `js/shot.js`: timing grades and turning a swing into a shot
 - `js/field.js`: field placings, catches, runs
@@ -129,6 +161,8 @@ Settings → Accessibility → Spoken Content → System voice → Manage voices
 - `server.py`: serves the game, gives the phone an https address, relays joints over Wi-Fi
 - `js/lab.js`: motion lab overlay
 - `js/audio.js`: synthesised crowd, bat and stumps sounds, spoken commentary
-- `assets/player.glb`: stand-in player model (three.js example model, Mixamo rig)
+- `js/action.js`: recorded bowling actions (storage, smoothing, turning joints into bone rotations)
+- `recorder.html`, `js/recorder.js`: the bowler recorder
+- `assets/player.glb`: player model (three.js example model, Mixamo rig), dressed in team kit by the game
 
 The camera video never leaves the device that films you and is never stored.

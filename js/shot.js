@@ -3,7 +3,7 @@ const rnd = (a, b) => a + Math.random() * (b - a);
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 
 export function windows(difficulty) {
-  const m = { easy: 2, normal: 1, hard: 0.67 }[difficulty] || 1;
+  const m = { kids: 2.6, easy: 2, normal: 1, hard: 0.67 }[difficulty] || 1;
   return { perfect: 40 * m, good: 80 * m, edge: 150 * m };
 }
 
