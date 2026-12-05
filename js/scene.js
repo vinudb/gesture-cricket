@@ -28,6 +28,8 @@ class Athlete {
   constructor(proto, clips, scale) {
     this.root = SkeletonUtils.clone(proto);
     this.root.scale.setScalar(scale);
+    this.root.rotation.order = 'YXZ';      // lean (x) and roll (z) happen after turning to face (y)
+    this.dive = null;
     this.mats = [];
     this.root.traverse((o) => {
       if (o.isMesh) {
@@ -67,6 +69,9 @@ class Athlete {
   }
   face(x, z) { this.root.rotation.y = Math.atan2(x - this.root.position.x, z - this.root.position.z); }
   runTo(x, z, speed) { this.target = { x, z }; this.speed = speed; }
+  // Full-length dive forward, then back on the feet.
+  startDive() { this.dive = { t: 0 }; this.target = null; }
+  stand() { this.dive = null; this.root.rotation.x = 0; this.root.position.y = 0; }
   update(dt) {
     if (this.target) {
       const p = this.root.position, dx = this.target.x - p.x, dz = this.target.z - p.z, d = Math.hypot(dx, dz);
@@ -79,6 +84,12 @@ class Athlete {
         this.root.rotation.y += diff * Math.min(1, dt * 10);
         this.play(this.speed > 3 ? 'run' : 'walk', 0.2, this.speed > 3 ? this.speed / 6.5 : 1);
       }
+    }
+    if (this.dive) {
+      const d = this.dive; d.t += dt;
+      const lean = d.t < 0.3 ? d.t / 0.3 : d.t < 1.0 ? 1 : Math.max(0, 1 - (d.t - 1.0) / 0.5);
+      this.root.rotation.x = lean * 1.3; this.root.position.y = -lean * 0.1;
+      if (d.t > 1.5) this.stand();
     }
     this.mixer.update(dt);
     if (this.override) { this.root.updateMatrixWorld(true); this.override(this); }
@@ -381,6 +392,7 @@ export class Stadium {
     this.striker = mk();
     this.nonStriker = mk();
     this.batMeshes = [this._bat(), this._bat()];
+    this._makeLiveBat();
     this.athletes = [this.bowler, ...this.fielders, this.striker, this.nonStriker];
     this.striker.play('sneak_pose'); this.nonStriker.play('idle');
     this.fielders.forEach((f) => f.play('idle'));
@@ -404,12 +416,99 @@ export class Stadium {
     return g;
   }
 
+  // ---------- the player's own bat, seen from behind in the batting view ----------
+  _makeLiveBat() {
+    const g = new THREE.Group();
+    const willow = new THREE.MeshStandardMaterial({ color: 0xe2c68c, roughness: 0.5 });
+    // blade: a slightly tapered box with a raised spine on the back
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.108, 0.56, 0.04), willow);
+    blade.position.y = -0.47;
+    const spine = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.42, 0.03), willow);
+    spine.position.set(0, -0.5, -0.03);
+    const shoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.054, 0.03, 0.06, 12, 1, false), willow);
+    shoulder.scale.z = 0.4; shoulder.position.y = -0.17;
+    const grip = new THREE.Mesh(new THREE.CylinderGeometry(0.019, 0.019, 0.3, 12), new THREE.MeshStandardMaterial({ color: 0x1b1b1b, roughness: 0.9 }));
+    grip.position.y = 0.0;
+    // tape bands, like the real bat
+    const band = (y, c) => { const m = new THREE.Mesh(new THREE.BoxGeometry(0.112, 0.05, 0.046), new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.25 })); m.position.y = y; return m; };
+    const glove = () => new THREE.Mesh(new THREE.SphereGeometry(0.055, 14, 10), this.gloveMat = this.gloveMat || new THREE.MeshStandardMaterial({ color: 0xf2f2f2, roughness: 0.7 }));
+    const g1 = glove(), g2 = glove(); g1.position.y = 0.06; g2.position.y = -0.07; g1.scale.set(1, 1.2, 0.9); g2.scale.set(1, 1.2, 0.9);
+    for (const m of [blade, spine, shoulder, grip]) m.castShadow = true;
+    g.add(blade, spine, shoulder, grip, band(-0.24, 0x39ff6a), band(-0.7, 0xff3fa6), g1, g2);
+    g.visible = false;
+    this.scene.add(g);
+    this.liveBat = g;
+    this.liveBatState = { mode: 'off', h: new THREE.Vector3(), d: new THREE.Vector3(0, -1, 0), anim: null };
+  }
+
+  // Batter-frame vector (b towards the bowler, f to the off side, u up) → scene.
+  _bfu(v, out) { return out.set(v.f * this.side, v.u, -v.b); }
+
+  // live: { h: hands from the hips, d: bat direction } in the batter's frame, from the camera. null = not seen.
+  setLiveBat(live) {
+    const st = this.liveBatState;
+    if (!live) { if (st.mode === 'cam') st.mode = 'off'; return; }
+    st.mode = 'cam';
+    this._bfu(live.h, st.h); this._bfu(live.d, st.d);
+  }
+
+  // Keyboard mode: a short canned swing towards az (degrees, + off side).
+  keySwing(az, shot) {
+    this.liveBatState.anim = { t: 0, az: (az || 0) * Math.PI / 180, loft: !!shot?.finishHigh, cross: !!shot?.crossBat, def: !!shot?.defence };
+  }
+  keyBat(on) { this.liveBatState.mode = on ? 'keys' : 'off'; this.liveBatState.anim = null; }
+
+  _updateLiveBat(dt) {
+    const g = this.liveBat, st = this.liveBatState;
+    if (!g) return;
+    g.visible = this.view === 'bat' && st.mode !== 'off';
+    if (!g.visible) return;
+    const hip = this._hipV || (this._hipV = new THREE.Vector3());
+    hip.set(-0.42 * this.side, 0.98, -0.95);
+    let h = st.h, d = st.d;
+    if (st.mode === 'keys') {
+      // rest: hands by the back hip, bat down behind the toes; swing: through the line and up into the finish
+      const P = (b, f, u) => ({ b, f, u });
+      const rot = (v, a) => ({ b: v.b * Math.cos(a) - v.f * Math.sin(a), f: v.b * Math.sin(a) + v.f * Math.cos(a), u: v.u });
+      let hh = P(-0.12, 0.22, 0.02), dd = P(-0.25, 0.2, -0.95);
+      const A = st.anim;
+      if (A) {
+        A.t += dt;
+        const k = A.t;
+        const contact = A.cross ? { h: P(0.05, 0.3, 0.3), d: rot(P(0.15, 0.95, -0.1), A.az - Math.PI / 2 * 0) } : { h: P(0.15, 0.3, -0.12), d: P(0.25, 0.25, -0.93) };
+        const finish = A.def ? { h: P(0.18, 0.28, -0.05), d: P(0.15, 0.15, -0.98) }
+          : A.loft ? { h: rot(P(0.3, 0.1, 0.75), A.az * 0.6), d: rot(P(-0.5, -0.2, 0.8), A.az * 0.6) }
+          : { h: rot(P(0.35, 0.15, 0.35), A.az * 0.6), d: rot(P(0.2, -0.3, 0.9), A.az * 0.6) };
+        const mix = (a, b, u) => ({ b: a.b + (b.b - a.b) * u, f: a.f + (b.f - a.f) * u, u: a.u + (b.u - a.u) * u });
+        const back = { h: P(-0.25, 0.15, 0.4), d: P(-0.6, 0.1, 0.75) };
+        let cur;
+        if (k < 0.06) cur = { h: mix(back.h, contact.h, k / 0.06), d: mix(back.d, contact.d, k / 0.06) };
+        else if (k < 0.36) { const u = (k - 0.06) / 0.3; cur = { h: mix(contact.h, finish.h, u), d: mix(contact.d, finish.d, u) }; }
+        else if (k < 0.9) cur = finish;
+        else if (k < 1.5) { const u = (k - 0.9) / 0.6; cur = { h: mix(finish.h, hh, u), d: mix(finish.d, dd, u) }; }
+        else { st.anim = null; cur = { h: hh, d: dd }; }
+        hh = cur.h; dd = cur.d;
+      }
+      this._bfu(hh, st.h); this._bfu(dd, st.d).normalize();
+      h = st.h; d = st.d;
+    }
+    // smooth on screen without adding much delay
+    const want = this._lbP || (this._lbP = new THREE.Vector3());
+    want.copy(hip).add(h);
+    if (!this._lbInit) { g.position.copy(want); this._lbInit = true; } else g.position.lerp(want, 1 - Math.exp(-30 * dt));
+    const down = this._lbDown || (this._lbDown = new THREE.Vector3(0, -1, 0));
+    const q = this._lbQ || (this._lbQ = new THREE.Quaternion());
+    q.setFromUnitVectors(down, d.clone().normalize());
+    g.quaternion.slerp(q, 1 - Math.exp(-30 * dt));
+  }
+
   // Lays out the field and batters for this ball. fielders: [{x,z,keeper}]
   setupBall(field, side, batTeam, bowlTeam) {
     this.side = side;
     this.homeField = field;
     this.fielders.forEach((f, i) => {
       const p = field[i]; f.target = null; f.onArrive = null;
+      f.stand(); f.override = null;
       f.root.position.set(p.x, 0, p.z); f.face(0, -6); f.play(p.keeper ? 'sneak_pose' : 'idle');
       f.root.visible = true;
       f.tint(bowlTeam.c1, bowlTeam.c2);
@@ -453,6 +552,26 @@ export class Stadium {
       bone.quaternion.copy(q);
       if (fore) fore.quaternion.identity();
       a.root.updateMatrixWorld(true);
+    };
+  }
+
+  // Overarm throw towards (x, z): turn, wind the arm back and whip it through. Takes about half a second.
+  throwBall(a, x, z) {
+    a.target = null; a.stand(); a.face(x, z); a.play('idle', 0.1);
+    const start = this.time;
+    const arm = new THREE.Vector3(), q = new THREE.Quaternion(), pq = new THREE.Quaternion(), up = new THREE.Vector3(0, 1, 0);
+    a.override = (b) => {
+      const t = this.time - start;
+      if (t > 0.7) { b.override = null; return; }
+      const k = Math.max(0, Math.min(1, t / 0.5));
+      const ang = (200 - 260 * k * k) * Math.PI / 180;     // back and low → over the top → down in front
+      arm.set(-0.25, Math.sin(ang), Math.cos(ang)).normalize().applyQuaternion(b.root.quaternion);
+      const bone = b.bones.RightArm; if (!bone) return;
+      bone.parent.getWorldQuaternion(pq);
+      q.setFromUnitVectors(up, arm.applyQuaternion(pq.invert()).normalize());
+      bone.quaternion.copy(q);
+      b.bones.RightForeArm?.quaternion.identity();
+      b.root.updateMatrixWorld(true);
     };
   }
 
@@ -546,6 +665,7 @@ export class Stadium {
         a.blob.visible = a.root.visible;
       }
       this._updateBats();
+      this._updateLiveBat(dt);
     }
     this._updateStumps(dt);
     if (this.crowdShader) { this.excite = Math.max(0, this.excite - dt * 0.25); this.crowdShader.uniforms.uTime.value = this.time; this.crowdShader.uniforms.uEx.value = Math.min(1, this.excite); }

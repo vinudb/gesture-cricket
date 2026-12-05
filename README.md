@@ -54,7 +54,8 @@ The laptop still has to run `server.py` to serve the page.
 ### Keyboard test mode
 
 Try the game without a camera: `Space` drive · `A` lofted shot · `P` pull or cut ·
-`D` defend (hold `Shift` for full power).
+`D` defend (hold `Shift` for full power). Hold an arrow key while you hit to aim:
+`→` off side, `←` leg side (screen right and left), add `↓` for square of the wicket, `↑` for straighter.
 
 ## Setting up the camera
 
@@ -72,7 +73,12 @@ Try the game without a camera: `Space` drive · `A` lofted shot · `P` pull or c
 - **Timing** is the moment your hands (or the bat toe) move fastest, compared with the moment
   the ball reaches you. Perfect is within ±40 ms, good ±80 ms, early or late ±150 ms gives an
   edge. Easy doubles these windows; Hard shrinks them by a third.
-- **Direction** follows timing, as in real cricket: early goes to the leg side, late to the off side.
+- **Direction** is the way your hands travel through the hitting zone, read from the 3D joint
+  positions the tracker gives: swing through towards cover and it goes to cover, swing round to
+  the leg side and it goes there. Timing nudges it, as in real cricket (a touch early drags it
+  leg side, a touch late pushes it off side). Pull or cut is chosen by the same direction.
+- **The bat on screen** in the batting view follows your hands and forearms, so you can see
+  where your bat is as the ball arrives.
 - **Power** is how fast you swing.
 - **In the air**: swing from low to high and finish with your hands above your head.
   To keep it on the ground, finish at shoulder height.
@@ -82,6 +88,20 @@ Try the game without a camera: `Space` drive · `A` lofted shot · `P` pull or c
 
 Between balls, **raise both hands above your head** for a second to press the button on
 the screen (innings break, rematch), so nobody needs to walk to the laptop.
+
+## Bowlers
+
+Four kinds of bowler: **fast**, **medium**, **off spin** and **leg spin**. Menu → Bowlers picks
+a new type every ball, a change each over, pace only or spin only. Each has variations: outswing
+and inswing, slower balls, cutters, bouncers and yorkers for the quicks; arm balls, carrom balls,
+googlies and flippers for the spinners. The speed gun shows what was bowled.
+
+## Commentary
+
+Settings → Commentator lists the voices your browser has; the game picks the most natural British
+or Australian one by default. Big moments are spoken faster and higher. In Chrome on a Mac the best
+are usually "Google UK English Male" or a Premium/Enhanced voice (add those in macOS System
+Settings → Accessibility → Spoken Content → System voice → Manage voices).
 
 ## Keys
 

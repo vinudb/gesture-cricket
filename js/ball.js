@@ -14,20 +14,71 @@ const pick = (w) => { let s = 0; for (const k in w) s += w[k]; let r = Math.rand
 const LENGTHS = { yorker: [0.5, 1.4], full: [2.2, 4.2], good: [4.6, 7.0], short: [7.4, 9.2], bouncer: [9.4, 11.2] };
 const LINES = { wideOff: [0.42, 0.55], outsideOff: [0.16, 0.3], off: [0.05, 0.11], middle: [-0.04, 0.04], leg: [-0.11, -0.05], downLeg: [-0.3, -0.16] };
 
-export function planDelivery(kind, difficulty) {
-  const pace = kind === 'pace';
-  const speeds = pace ? { easy: [95, 115], normal: [118, 138], hard: [130, 148] } : { easy: [70, 80], normal: [78, 90], hard: [84, 95] };
-  const [lo, hi] = speeds[difficulty] || speeds.normal;
-  const kmh = rnd(lo, hi);
-  const lw = pace ? { yorker: 1, full: 3, good: 5, short: 2.2, bouncer: difficulty === 'easy' ? 0 : 1 } : { yorker: 0.4, full: 4, good: 5, short: 1.5, bouncer: 0 };
+// Bowler types. kind is the physics family (pace or spin); type is who's bowling.
+export const BOWLERS = {
+  fast:    { kind: 'pace', label: 'Fast',      speeds: { easy: [105, 122], normal: [132, 146], hard: [140, 152] } },
+  medium:  { kind: 'pace', label: 'Medium',    speeds: { easy: [92, 105], normal: [112, 126], hard: [120, 132] } },
+  offspin: { kind: 'spin', label: 'Off spin',  speeds: { easy: [70, 78], normal: [80, 90], hard: [85, 94] } },
+  legspin: { kind: 'spin', label: 'Leg spin',  speeds: { easy: [66, 75], normal: [76, 86], hard: [80, 90] } },
+};
+export const BOWLER_ORDER = ['fast', 'offspin', 'medium', 'legspin'];
+
+// Variations: what the bowler tries this ball. swing/spin are for a right-handed batter:
+// + moves towards the off side, − towards the leg side.
+const VARIATIONS = {
+  fast:    { stock: 5, outswinger: 2.5, inswinger: 2.5, slower: 1.3, bouncer: 1.2, yorker: 1.2 },
+  medium:  { stock: 4, outswinger: 2.5, inswinger: 2.5, cutter: 1.8, slower: 1.5, yorker: 0.8 },
+  offspin: { stock: 5, armball: 1.5, flighted: 2, quicker: 1.2, carrom: 0.8 },
+  legspin: { stock: 5, googly: 2, flipper: 1, flighted: 2, quicker: 1 },
+};
+export const VARIATION_LABEL = {
+  stock: '', outswinger: 'Outswinger', inswinger: 'Inswinger', slower: 'Slower ball', bouncer: 'Bouncer', yorker: 'Yorker',
+  cutter: 'Off-cutter', armball: 'Arm ball', flighted: 'Flighted', quicker: 'Quicker one', carrom: 'Carrom ball', googly: 'Googly', flipper: 'Flipper',
+};
+
+export function planDelivery(type, difficulty) {
+  if (type === 'pace') type = 'fast';
+  if (type === 'spin') type = 'offspin';
+  const B = BOWLERS[type] || BOWLERS.fast;
+  const pace = B.kind === 'pace';
+  const easy = difficulty === 'easy';
+  const vw = { ...VARIATIONS[type] };
+  if (easy) { delete vw.bouncer; delete vw.carrom; delete vw.flipper; }
+  const variation = pick(vw);
+  const [lo, hi] = B.speeds[difficulty] || B.speeds.normal;
+  let kmh = rnd(lo, hi);
+  if (variation === 'slower') kmh *= rnd(0.74, 0.82);
+  if (variation === 'cutter') kmh *= 0.9;
+  if (variation === 'flighted') kmh *= 0.9;
+  if (variation === 'quicker' || variation === 'armball' || variation === 'flipper') kmh *= 1.1;
+  let lw = pace ? { yorker: 1, full: 3, good: 5, short: 2.2, bouncer: easy ? 0 : 1 } : { yorker: 0.4, full: 4, good: 5, short: 1.5, bouncer: 0 };
+  if (variation === 'bouncer') lw = { bouncer: 1 };
+  if (variation === 'yorker') lw = { yorker: 1 };
+  if (variation === 'flighted') lw = { full: 3, good: 2 };
+  if (variation === 'flipper') lw = { full: 1, good: 2 };
   const length = pick(lw);
-  const line = pick({ wideOff: 0.35, outsideOff: 3, off: 4, middle: 3, leg: 1.5, downLeg: 0.6 });
+  const line = pick(variation === 'yorker' ? { off: 2, middle: 4, leg: 1 } : { wideOff: 0.35, outsideOff: 3, off: 4, middle: 3, leg: 1.5, downLeg: 0.6 });
+  const k = easy ? 0.45 : 1;
+  // Sideways movement. swing: m/s² in the air (pace). spin: m/s added at the bounce.
+  let swing = 0, spin = 0;
+  if (pace) {
+    swing = { outswinger: rnd(0.8, 1.6), inswinger: -rnd(0.8, 1.6), stock: rnd(-0.5, 0.5), slower: rnd(-0.3, 0.3), cutter: 0, bouncer: 0, yorker: rnd(-0.6, 0.6) }[variation] * k;
+    spin = variation === 'cutter' ? -rnd(0.5, 0.9) * k : rnd(-0.2, 0.2);
+  } else if (type === 'offspin') {
+    // Off spin turns from off to leg; the arm ball goes on with the arm; the carrom ball turns the other way.
+    spin = { stock: -rnd(0.7, 1.3), flighted: -rnd(1.0, 1.6), quicker: -rnd(0.3, 0.7), armball: rnd(0, 0.15), carrom: rnd(0.6, 1.1) }[variation] * k;
+    swing = variation === 'armball' ? rnd(0.3, 0.6) * k : 0;
+  } else {
+    // Leg spin turns from leg to off; the googly turns back in; the flipper skids on straight.
+    spin = { stock: rnd(0.8, 1.5), flighted: rnd(1.1, 1.8), quicker: rnd(0.3, 0.7), googly: -rnd(0.7, 1.3), flipper: rnd(-0.1, 0.1) }[variation] * k;
+  }
+  // Where it pitches is shifted so the turn brings it back onto the stumps (bowlers aim for that).
   return {
-    kind, kmh, length, line,
+    kind: B.kind, type, variation, kmh, length, line,
     bounceD: rnd(...LENGTHS[length]),
     lineX: rnd(...LINES[line]),
-    swing: pace ? rnd(-1.2, 1.2) * (difficulty === 'easy' ? 0.4 : 1) : 0,       // lateral m/s² before the bounce
-    spin: pace ? rnd(-0.25, 0.25) : rnd(-1.3, 1.3) * (difficulty === 'easy' ? 0.5 : 1), // sideways m/s added at the bounce
+    swing, spin,
+    skid: variation === 'flipper' || variation === 'armball' || variation === 'quicker',
     wide: line === 'wideOff' || line === 'downLeg' && Math.random() < 0.4,
   };
 }
@@ -67,7 +118,7 @@ function simulateDelivery(p0, v0, plan, side) {
       y = R;
       if (!bounced) {
         bounced = true; bounceT = t; bounceP = { x, z };
-        vy = -vy * (plan.kind === 'pace' ? 0.56 + (plan.length === 'bouncer' ? 0.14 : plan.length === 'short' ? 0.06 : 0) : 0.5); vz *= plan.kind === 'pace' ? 0.9 : 0.86; vx = vx * 0.9 + spinV;
+        vy = -vy * (plan.kind === 'pace' ? 0.56 + (plan.length === 'bouncer' ? 0.14 : plan.length === 'short' ? 0.06 : 0) : 0.5) * (plan.skid ? 0.82 : 1); vz *= plan.kind === 'pace' ? 0.9 : 0.86; vx = vx * 0.9 + spinV;
       } else { vy = -vy * 0.4; vz *= 0.8; vx *= 0.8; }
     }
     if (!contact && pz < Z_CONTACT && z >= Z_CONTACT) { const f = (Z_CONTACT - pz) / (z - pz); contact = { t: t - STEP + f * STEP, x: px + (x - px) * f, y: py + (y - py) * f, z: Z_CONTACT, bounced }; }

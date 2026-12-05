@@ -34,12 +34,14 @@ function connect() {
   ws.onclose = () => { laptop = false; status('Connection lost, retrying…', 'bad'); setTimeout(connect, 1500); };
 }
 
-function send(t, w, h, L) {
+function send(t, w, h, L, W) {
   if (!ws || ws.readyState !== 1 || ws.bufferedAmount > 32000) return;   // never queue old frames
   let p = null;
   if (L) { p = new Array(99); for (let i = 0; i < 33; i++) { p[i * 3] = Math.round(L[i].x * 10) / 10; p[i * 3 + 1] = Math.round(L[i].y * 10) / 10; p[i * 3 + 2] = Math.round((L[i].v ?? 1) * 100); } }
   const b = [bat.toe.ok ? 1 : 0, Math.round(bat.toe.x), Math.round(bat.toe.y), bat.sh.ok ? 1 : 0, Math.round(bat.sh.x), Math.round(bat.sh.y)];
-  ws.send(JSON.stringify({ type: 'f', t: Math.round(t * 10) / 10, w, h, p, b, ms: Math.round(tracker.lastMs) }));
+  let wl = null;   // 3D joints in centimetres
+  if (W) { wl = new Array(99); for (let i = 0; i < 33; i++) { wl[i * 3] = Math.round(W[i].x * 100); wl[i * 3 + 1] = Math.round(W[i].y * 100); wl[i * 3 + 2] = Math.round(W[i].z * 100); } }
+  ws.send(JSON.stringify({ type: 'f', t: Math.round(t * 10) / 10, w, h, p, wl, b, ms: Math.round(tracker.lastMs) }));
   sent++;
 }
 
@@ -49,7 +51,7 @@ tracker.onFrame = (f) => {
     const T = Math.max(30, Math.hypot((L[11].x + L[12].x) / 2 - (L[23].x + L[24].x) / 2, (L[11].y + L[12].y) / 2 - (L[23].y + L[24].y) / 2));
     bat.process(tracker.video, f.vw, f.vh, false, hands, 2.6 * T);
   } else { bat.toe.ok = bat.sh.ok = false; }
-  send(f.t, f.vw, f.vh, f.raw);
+  send(f.t, f.vw, f.vh, f.raw, f.world);
   lastFrame = f.smooth ? { L: f.smooth, w: f.vw, h: f.vh } : null;
   fpsN++;
 };

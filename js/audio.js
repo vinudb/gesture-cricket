@@ -1,6 +1,6 @@
 // Synthesised stadium sound: crowd bed, bat crack, stumps, cheers. No audio files.
 export class Sfx {
-  constructor() { this.ctx = null; this.on = true; this.voice = true; }
+  constructor() { this.ctx = null; this.on = true; this.voice = true; this.voiceName = ''; }
 
   init() {
     if (this.ctx) { if (this.ctx.state === 'suspended') this.ctx.resume(); return; }
@@ -68,15 +68,40 @@ export class Sfx {
   ooh() { this._noise(1.0, { f: 650, type: 'bandpass', q: 1.2, vol: 0.32, attack: 0.08 }); }
   click() { this._tone(900, 0.05, { vol: 0.15 }); }
 
-  say(text) {
+  // English voices this browser offers, best first.
+  voices() {
+    if (!window.speechSynthesis) return [];
+    const score = (v) => {
+      let k = 0;
+      if (/natural|neural|premium|enhanced|online/i.test(v.name)) k += 40;      // the newer, far more human voices
+      if (/en[-_](GB|AU|NZ|ZA|IE)/i.test(v.lang)) k += 20;                      // a British or Australian commentator
+      else if (/en[-_]US/i.test(v.lang)) k += 8;
+      if (/google uk english male|ryan|william|daniel|arthur|oliver|thomas|lee|gordon|guy|liam/i.test(v.name)) k += 12;
+      if (/female|samantha|karen|moira|tessa|zira|susan|serena/i.test(v.name)) k -= 4;
+      if (/compact|eloquence|bad news|bells|bubbles|cellos|jester|organ|trinoids|whisper|wobble|zarvox|albert|boing|superstar|grandpa|grandma|rocko|shelley|flo|eddy|reed|sandy/i.test(v.name)) k -= 60;
+      return k;
+    };
+    return speechSynthesis.getVoices().filter((v) => /^en/i.test(v.lang)).sort((a, b) => score(b) - score(a));
+  }
+
+  // level 0 = calm, 1 = lively, 2 = big moment (six, wicket, win): faster and higher, like a commentator off his seat.
+  say(text, level = 1) {
     if (!this.voice || !this.on || !window.speechSynthesis) return;
     try {
       speechSynthesis.cancel();
-      const u = new SpeechSynthesisUtterance(text);
-      u.rate = 1.08; u.pitch = 1; u.volume = 1;
-      const v = speechSynthesis.getVoices().find((x) => /en[-_](IN|GB|AU)/i.test(x.lang)) || speechSynthesis.getVoices().find((x) => /^en/i.test(x.lang));
-      if (v) u.voice = v;
-      speechSynthesis.speak(u);
+      const list = this.voices();
+      const v = (this.voiceName && list.find((x) => x.name === this.voiceName)) || list[0];
+      // Short bursts sound more excited than one long sentence: speak each sentence on its own.
+      const parts = Array.isArray(text) ? text : String(text).match(/[^.!?]+[.!?]*/g) || [text];
+      parts.forEach((part, i) => {
+        const u = new SpeechSynthesisUtterance(part.trim());
+        const first = i === 0;
+        u.rate = [1.0, 1.1, 1.18][level] + (first && level === 2 ? 0.05 : 0);
+        u.pitch = [1.0, 1.08, first && level === 2 ? 1.28 : 1.16][level];
+        u.volume = 1;
+        if (v) { u.voice = v; u.lang = v.lang; }
+        speechSynthesis.speak(u);
+      });
     } catch { /* speech not available */ }
   }
 }

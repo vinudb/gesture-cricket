@@ -43,6 +43,9 @@ export class PoseTracker {
     this.filters = Array.from({ length: 33 }, () => ({ x: new OneEuro(), y: new OneEuro() }));
     this.raw = Array.from({ length: 33 }, () => ({ x: 0, y: 0, v: 0 }));
     this.smooth = Array.from({ length: 33 }, () => ({ x: 0, y: 0, v: 0 }));
+    // 3D joints in metres around the hips (x right, y down, z away from the camera): gives
+    // the swing's direction towards or away from the camera, which a flat image can't.
+    this.world = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0 }));
     this.running = false;
   }
 
@@ -113,6 +116,8 @@ export class PoseTracker {
       const r = this.raw[i]; r.x = x; r.y = p.y * vh; r.v = p.visibility ?? 1;
       const s = this.smooth[i]; s.x = this.filters[i].x.filter(r.x, t); s.y = this.filters[i].y.filter(r.y, t); s.v = r.v;
     }
-    this.onFrame?.({ t: ts, raw: this.raw, smooth: this.smooth, vw, vh });
+    const W = res.worldLandmarks && res.worldLandmarks[0];
+    if (W) for (let i = 0; i < 33; i++) { const w = this.world[i]; w.x = W[i].x; w.y = W[i].y; w.z = W[i].z; }
+    this.onFrame?.({ t: ts, raw: this.raw, smooth: this.smooth, world: W ? this.world : null, vw, vh });
   }
 }

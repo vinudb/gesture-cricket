@@ -18,6 +18,7 @@ export class PhoneLink {
     this.filters = Array.from({ length: 33 }, () => ({ x: new OneEuro(), y: new OneEuro() }));
     this.raw = Array.from({ length: 33 }, () => ({ x: 0, y: 0, v: 0 }));
     this.smooth = Array.from({ length: 33 }, () => ({ x: 0, y: 0, v: 0 }));
+    this.world = Array.from({ length: 33 }, () => ({ x: 0, y: 0, z: 0 }));
     this.bat = { toe: { x: 0, y: 0, ok: false }, sh: { x: 0, y: 0, ok: false }, hits: 0, get reliable() { return this.hits > 3; } };
     this._ping = null;
   }
@@ -84,10 +85,15 @@ export class PhoneLink {
       }
       raw = this.raw; smooth = this.smooth;
     } else for (const f of this.filters) { f.x.reset(); f.y.reset(); }
+    let world = null;
+    if (m.p && m.wl) {
+      for (let i = 0; i < 33; i++) { const q = this.world[i]; q.x = m.wl[i * 3] / 100; q.y = m.wl[i * 3 + 1] / 100; q.z = m.wl[i * 3 + 2] / 100; }
+      world = this.world;
+    }
     const b = m.b || [0, 0, 0, 0, 0, 0], B = this.bat;
     B.toe.ok = !!b[0]; B.toe.x = mir ? w - b[1] : b[1]; B.toe.y = b[2];
     B.sh.ok = !!b[3]; B.sh.x = mir ? w - b[4] : b[4]; B.sh.y = b[5];
     B.hits = B.toe.ok && B.sh.ok ? B.hits + 1 : 0;
-    this.onFrame?.({ t, raw, smooth, vw: w, vh: h }, B);
+    this.onFrame?.({ t, raw, smooth, world, vw: w, vh: h }, B);
   }
 }

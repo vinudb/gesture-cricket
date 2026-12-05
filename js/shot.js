@@ -24,6 +24,8 @@ export function resolveShot(sw, dt, grade, d, side, w) {
   const offLine = plan.line === 'outsideOff' || plan.line === 'wideOff';
   const incoming = d.incoming;
   const dtN = clamp(dt / w.good, -1.7, 1.7);
+  // The swing's own direction (from the 3D joints, or the arrow keys): + off side, − leg side.
+  const swingAz = typeof sw.dirAz === 'number' ? sw.dirAz : null;
   let q = grade === 'perfect' ? 1 : grade === 'good' ? 0.82 : 0.5;
   let name, az, el, speed;
   const front = side > 0 ? 'left' : 'right';
@@ -42,20 +44,24 @@ export function resolveShot(sw, dt, grade, d, side, w) {
 
   if (sw.defence) {
     name = 'Solid defence';
-    az = dtN * 30 + rnd(-10, 10); el = rnd(-8, -2); speed = rnd(3, 7);
+    az = (swingAz !== null ? clamp(swingAz, -60, 60) * 0.6 : 0) + dtN * 20 + rnd(-8, 8); el = rnd(-8, -2); speed = rnd(3, 7);
     return { type: 'hit', name, grade, vel: vec(az, el, speed, side), az, q };
   }
 
   const loft = (sw.finishHigh && sw.upFrac > 0.1) || sw.upFrac > 0.45;
   if (sw.crossBat) {
     if (fullish && Math.random() < (grade === 'perfect' ? 0.3 : 0.55)) return { type: 'miss', name: 'Cross-bat swing at a full ball', grade };
-    if (offLine && !(dt < -w.perfect)) { name = 'Cut'; az = 78 + dtN * 18 + rnd(-8, 8); }
-    else { name = len === 'bouncer' ? 'Hook' : 'Pull'; az = -72 + dtN * 26 + rnd(-10, 10); }
+    // Direction of the swing decides cut (off side) or pull (leg side); line only breaks a tie.
+    const toOff = swingAz !== null ? swingAz > 10 || (swingAz > -10 && offLine) : offLine && !(dt < -w.perfect);
+    if (toOff) { name = swingAz !== null && swingAz > 120 ? 'Late cut' : 'Cut'; az = (swingAz !== null ? clamp(swingAz, 55, 140) : 78) + dtN * 12 + rnd(-6, 6); }
+    else { name = len === 'bouncer' ? 'Hook' : 'Pull'; az = (swingAz !== null ? clamp(swingAz, -150, -45) : -72) + dtN * 14 + rnd(-8, 8); }
     if (fullish) q *= 0.65;
   } else {
-    // Straight bat: timing decides direction, like the real thing (early = leg side, late = off side).
-    az = dtN * 38 + (offLine ? 12 : plan.line === 'leg' || plan.line === 'downLeg' ? -14 : 0) + rnd(-6, 6);
-    name = Math.abs(az) < 12 ? 'Straight drive' : az > 0 ? (az > 45 ? 'Square drive' : 'Cover drive') : (az < -45 ? 'Flick' : 'On drive');
+    // Straight bat: the way the bat travels decides the direction; timing nudges it
+    // (a touch early drags it to the leg side, a touch late pushes it to the off side), and so does the line.
+    const lineBias = offLine ? 8 : plan.line === 'leg' || plan.line === 'downLeg' ? -8 : 0;
+    az = swingAz !== null ? clamp(swingAz, -125, 125) + dtN * 14 + lineBias * 0.5 + rnd(-4, 4) : dtN * 38 + lineBias * 1.5 + rnd(-6, 6);
+    name = Math.abs(az) < 12 ? 'Straight drive' : az > 0 ? (az > 100 ? 'Late cut' : az > 62 ? 'Square drive' : 'Cover drive') : (az < -100 ? 'Leg glance' : az < -45 ? 'Flick' : 'On drive');
     if (shortish) {
       if (len === 'bouncer' || Math.random() < 0.4) {
         return { type: 'hit', name: 'Top edge', grade, vel: vec(rnd(-60, 60), rnd(58, 72), rnd(16, 24), side), q: 0.3 };
